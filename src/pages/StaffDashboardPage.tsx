@@ -22,7 +22,7 @@ import { STAFF_COUNTERS } from '../lib/queueStore';
 
 const STAFF_COUNTER_SESSION_KEY = 'queueflow_staff_counter_v1';
 const STAFF_AUTH_SESSION_KEY = 'queueflow_staff_unlocked_v1';
-const STAFF_PASSCODE = (import.meta.env.VITE_STAFF_PASSWORD || '1234').trim();
+const STAFF_PASSCODE = (import.meta.env.VITE_STAFF_PASSWORD || '1110').trim();
 
 function readInitialAuth(): boolean {
   if (typeof window === 'undefined') return false;
@@ -379,34 +379,31 @@ export const StaffDashboardPage: React.FC = () => {
                       aria-checked={isSelected}
                       data-testid={`counter-btn-${counter}`}
                       onClick={() => handleSelectCounter(counter)}
-                      className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${
-                        isSelected
+                      className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${isSelected
                           ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20 ring-2 ring-indigo-600'
                           : 'bg-slate-50 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100'
-                      }`}
+                        }`}
                     >
                       <span>Counter {counter}</span>
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                          counterTicket
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${counterTicket
                             ? isSelected
                               ? 'bg-emerald-400/20 text-emerald-100 ring-1 ring-emerald-300/40'
                               : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
                             : isSelected
                               ? 'bg-white/15 text-indigo-100'
                               : 'bg-slate-200/70 text-slate-500'
-                        }`}
+                          }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            counterTicket
+                          className={`h-1.5 w-1.5 rounded-full ${counterTicket
                               ? isSelected
                                 ? 'bg-emerald-300'
                                 : 'bg-emerald-500'
                               : isSelected
                                 ? 'bg-indigo-200'
                                 : 'bg-slate-400'
-                          }`}
+                            }`}
                         />
                         {counterTicket ? counterTicket.ticketNumber : 'Idle'}
                       </span>
@@ -437,11 +434,10 @@ export const StaffDashboardPage: React.FC = () => {
                 data-testid="call-next-btn"
                 disabled={!canCallNext}
                 onClick={handleCallNext}
-                className={`w-full inline-flex items-center justify-center gap-3 rounded-2xl px-5 py-4 text-base font-bold transition ${
-                  canCallNext
+                className={`w-full inline-flex items-center justify-center gap-3 rounded-2xl px-5 py-4 text-base font-bold transition ${canCallNext
                     ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 active:scale-[0.99] cursor-pointer'
                     : 'bg-slate-100 text-slate-400 ring-1 ring-slate-200 cursor-not-allowed'
-                }`}
+                  }`}
               >
                 <BellRing className="h-5 w-5" />
                 <span>
