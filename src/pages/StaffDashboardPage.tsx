@@ -4,9 +4,13 @@ import {
   BellRing,
   CheckCircle2,
   Clock,
+  Eye,
+  EyeOff,
+  Lock,
   Monitor,
   Radio,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Ticket,
   Users,
@@ -17,6 +21,13 @@ import { useQueue } from '../hooks/useQueue';
 import { STAFF_COUNTERS } from '../lib/queueStore';
 
 const STAFF_COUNTER_SESSION_KEY = 'queueflow_staff_counter_v1';
+const STAFF_AUTH_SESSION_KEY = 'queueflow_staff_unlocked_v1';
+const STAFF_PASSCODE = (import.meta.env.VITE_STAFF_PASSWORD || '1234').trim();
+
+function readInitialAuth(): boolean {
+  if (typeof window === 'undefined') return false;
+  return sessionStorage.getItem(STAFF_AUTH_SESSION_KEY) === 'true';
+}
 
 function readInitialCounter(): number {
   if (typeof window === 'undefined') return 1;
@@ -59,11 +70,39 @@ export const StaffDashboardPage: React.FC = () => {
     resetQueue,
   } = useQueue();
 
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(readInitialAuth);
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const [selectedCounter, setSelectedCounter] = useState<number>(readInitialCounter);
   const [now, setNow] = useState<number>(() => Date.now());
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleUnlock = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passcodeInput.trim() === STAFF_PASSCODE) {
+      setIsUnlocked(true);
+      setAuthError(null);
+      setPasscodeInput('');
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem(STAFF_AUTH_SESSION_KEY, 'true');
+      }
+    } else {
+      setAuthError('비밀번호가 올바르지 않습니다. 다시 입력해 주세요.');
+    }
+  };
+
+  const handleLock = () => {
+    setIsUnlocked(false);
+    setPasscodeInput('');
+    setAuthError(null);
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem(STAFF_AUTH_SESSION_KEY);
+    }
+  };
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -158,6 +197,78 @@ export const StaffDashboardPage: React.FC = () => {
     }
   };
 
+  if (!isUnlocked) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-indigo-50/70 via-slate-50 to-white px-4 py-10 flex items-center justify-center">
+        <div className="w-full max-w-sm rounded-3xl bg-white p-7 shadow-xl shadow-indigo-950/5 ring-1 ring-slate-200/80">
+          <div className="text-center mb-6">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
+              <Lock className="h-6 w-6" />
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Staff Access
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              직원 전용 페이지입니다. 비밀번호를 입력해 주세요.
+            </p>
+          </div>
+
+          <form onSubmit={handleUnlock} className="space-y-4">
+            <div>
+              <label
+                htmlFor="staffPasscode"
+                className="block text-sm font-semibold text-slate-800 mb-1.5"
+              >
+                Staff Passcode
+              </label>
+              <div className="relative">
+                <input
+                  id="staffPasscode"
+                  type={showPasscode ? 'text' : 'password'}
+                  autoFocus
+                  autoComplete="current-password"
+                  placeholder="Enter passcode"
+                  value={passcodeInput}
+                  onChange={(e) => {
+                    setPasscodeInput(e.target.value);
+                    if (authError) setAuthError(null);
+                  }}
+                  className="block w-full rounded-2xl bg-white py-3.5 pl-4 pr-11 text-sm text-slate-900 ring-1 ring-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600 transition"
+                />
+                <button
+                  type="button"
+                  aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                  onClick={() => setShowPasscode((prev) => !prev)}
+                  className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  {showPasscode ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+              {authError && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-rose-600">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  {authError}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500 active:scale-[0.99] transition cursor-pointer"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>Unlock Dashboard</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-indigo-50/60 via-slate-50 to-white px-4 py-6 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-6xl space-y-6">
@@ -226,6 +337,17 @@ export const StaffDashboardPage: React.FC = () => {
               >
                 <RotateCcw className="h-4 w-4" />
                 <span>Reset Daily Queue</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="lock-staff-btn"
+                onClick={handleLock}
+                title="Lock Staff Dashboard"
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-100 px-3.5 py-3 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-200/80 active:scale-[0.99] transition cursor-pointer"
+              >
+                <Lock className="h-4 w-4" />
+                <span>Lock</span>
               </button>
             </div>
           </div>
