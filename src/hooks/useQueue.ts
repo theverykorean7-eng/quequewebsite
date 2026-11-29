@@ -4,10 +4,14 @@ import {
   createTicket,
   CreateTicketInput,
   getActiveTicketId,
+  getQueueError,
+  getQueueLoading,
+  getRealtimeStatus,
   getTickets,
   leaveQueue,
   MINUTES_PER_GROUP,
   QueueTicket,
+  refreshTickets,
   resetDailyQueue,
   setActiveTicketId,
   subscribeQueue,
@@ -17,6 +21,21 @@ import {
 
 export function useQueue() {
   const tickets = useSyncExternalStore(subscribeQueue, getTickets, getTickets);
+  const loading = useSyncExternalStore(
+    subscribeQueue,
+    getQueueLoading,
+    () => true
+  );
+  const queueError = useSyncExternalStore(
+    subscribeQueue,
+    getQueueError,
+    () => null
+  );
+  const realtimeStatus = useSyncExternalStore(
+    subscribeQueue,
+    getRealtimeStatus,
+    () => 'connecting' as const
+  );
   const activeTicketId = useSyncExternalStore(
     subscribeQueue,
     getActiveTicketId,
@@ -28,12 +47,12 @@ export function useQueue() {
     return tickets.find((t) => t.id === activeTicketId) ?? null;
   }, [tickets, activeTicketId]);
 
-  // Clean up stale session ID if ticket was removed externally
+  // Clean up stale session ID once initial load finishes if ticket was removed externally
   useEffect(() => {
-    if (activeTicketId && !activeTicket) {
+    if (!loading && activeTicketId && !activeTicket) {
       setActiveTicketId(null);
     }
-  }, [activeTicketId, activeTicket]);
+  }, [loading, activeTicketId, activeTicket]);
 
   const waitingTickets = useMemo(
     () =>
@@ -80,6 +99,10 @@ export function useQueue() {
     activeTicket,
     peopleAhead,
     estimatedWaitMinutes,
+    loading,
+    queueError,
+    realtimeStatus,
+    refreshQueue: () => refreshTickets(),
     joinQueue: (input: CreateTicketInput) => createTicket(input),
     cancelTicket: (ticketId: string) => leaveQueue(ticketId),
     dismissActiveTicket: () => setActiveTicketId(null),

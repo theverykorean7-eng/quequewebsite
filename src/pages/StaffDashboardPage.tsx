@@ -53,6 +53,7 @@ export const StaffDashboardPage: React.FC = () => {
     servingTickets,
     completedTickets,
     skippedTickets,
+    queueError,
     callNext,
     setTicketStatus,
     resetQueue,
@@ -61,6 +62,8 @@ export const StaffDashboardPage: React.FC = () => {
   const [selectedCounter, setSelectedCounter] = useState<number>(readInitialCounter);
   const [now, setNow] = useState<number>(() => Date.now());
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -78,21 +81,23 @@ export const StaffDashboardPage: React.FC = () => {
 
   const activeServingTicket = useMemo(
     () =>
-      servingTickets.find((ticket) => ticket.counterNumber === selectedCounter) ??
-      null,
+      servingTickets.find(
+        (ticket) => Number(ticket.counterNumber) === selectedCounter
+      ) ?? null,
     [servingTickets, selectedCounter]
   );
 
   const otherCountersServing = useMemo(
     () =>
       servingTickets.filter(
-        (ticket) => ticket.counterNumber !== selectedCounter
+        (ticket) => Number(ticket.counterNumber) !== selectedCounter
       ),
     [servingTickets, selectedCounter]
   );
 
   const nextWaitingTicket = waitingTickets[0] ?? null;
-  const canCallNext = waitingTickets.length > 0 && activeServingTicket === null;
+  const canCallNext =
+    !isBusy && waitingTickets.length > 0 && activeServingTicket === null;
 
   const callNextDisabledReason = useMemo(() => {
     if (activeServingTicket) {
@@ -104,14 +109,53 @@ export const StaffDashboardPage: React.FC = () => {
     return null;
   }, [activeServingTicket, waitingTickets.length]);
 
-  const handleCallNext = () => {
+  const handleCallNext = async () => {
     if (!canCallNext) return;
-    callNext(selectedCounter);
+    setActionError(null);
+    setIsBusy(true);
+    try {
+      await callNext(selectedCounter);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to call next ticket.'
+      );
+    } finally {
+      setIsBusy(false);
+    }
   };
 
-  const handleConfirmReset = () => {
-    resetQueue();
-    setIsResetModalOpen(false);
+  const handleUpdateStatus = async (
+    ticketId: string,
+    status: 'completed' | 'skipped'
+  ) => {
+    if (isBusy) return;
+    setActionError(null);
+    setIsBusy(true);
+    try {
+      await setTicketStatus(ticketId, status, selectedCounter);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to update ticket status.'
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    if (isBusy) return;
+    setActionError(null);
+    setIsBusy(true);
+    try {
+      await resetQueue();
+      setIsResetModalOpen(false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to reset daily queue.'
+      );
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   return (
@@ -202,7 +246,7 @@ export const StaffDashboardPage: React.FC = () => {
                 {STAFF_COUNTERS.map((counter) => {
                   const isSelected = selectedCounter === counter;
                   const counterTicket = servingTickets.find(
-                    (t) => t.counterNumber === counter
+                    (t) => Number(t.counterNumber) === counter
                   );
 
                   return (
@@ -251,6 +295,14 @@ export const StaffDashboardPage: React.FC = () => {
             </div>
           </div>
         </header>
+
+        {/* Supabase Error Banner */}
+        {(actionError || queueError) && (
+          <div className="flex items-center gap-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>Supabase error: {actionError ?? queueError}</span>
+          </div>
+        )}
 
         {/* Main Workspace Grid */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -368,14 +420,14 @@ export const StaffDashboardPage: React.FC = () => {
                     <button
                       type="button"
                       data-testid="mark-completed-btn"
+                      disabled={isBusy}
                       onClick={() =>
-                        setTicketStatus(
+                        void handleUpdateStatus(
                           activeServingTicket.id,
-                          'completed',
-                          selectedCounter
+                          'completed'
                         )
                       }
-                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500 active:scale-[0.99] transition cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500 active:scale-[0.99] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       <span>Mark Completed</span>
@@ -384,14 +436,14 @@ export const StaffDashboardPage: React.FC = () => {
                     <button
                       type="button"
                       data-testid="skip-ticket-btn"
+                      disabled={isBusy}
                       onClick={() =>
-                        setTicketStatus(
+                        void handleUpdateStatus(
                           activeServingTicket.id,
-                          'skipped',
-                          selectedCounter
+                          'skipped'
                         )
                       }
-                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-50 px-4 py-3.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100 active:scale-[0.99] transition cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-50 px-4 py-3.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100 active:scale-[0.99] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <UserX className="h-4 w-4" />
                       <span>No-Show / Skip</span>
@@ -603,10 +655,11 @@ export const StaffDashboardPage: React.FC = () => {
               <button
                 type="button"
                 data-testid="confirm-reset-btn"
-                onClick={handleConfirmReset}
-                className="rounded-2xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-rose-500 transition cursor-pointer"
+                disabled={isBusy}
+                onClick={() => void handleConfirmReset()}
+                className="rounded-2xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-rose-500 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Confirm Reset
+                {isBusy ? 'Resetting...' : 'Confirm Reset'}
               </button>
             </div>
           </div>

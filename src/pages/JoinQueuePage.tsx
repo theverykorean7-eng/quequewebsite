@@ -66,6 +66,7 @@ export const JoinQueuePage: React.FC = () => {
     activeTicket,
     peopleAhead,
     estimatedWaitMinutes,
+    queueError,
     joinQueue,
     cancelTicket,
     dismissActiveTicket,
@@ -74,8 +75,9 @@ export const JoinQueuePage: React.FC = () => {
   const [customerName, setCustomerName] = useState('');
   const [partySize, setPartySize] = useState<string>(PARTY_OPTIONS[0].value);
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = customerName.trim();
     if (!trimmed) {
@@ -83,16 +85,39 @@ export const JoinQueuePage: React.FC = () => {
       return;
     }
     setError(null);
-    joinQueue({
-      customerName: trimmed,
-      partySize,
-    });
-    setCustomerName('');
+    setIsSubmitting(true);
+    try {
+      await joinQueue({
+        customerName: trimmed,
+        partySize,
+      });
+      setCustomerName('');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not create ticket. Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleLeaveQueue = () => {
-    if (!activeTicket) return;
-    cancelTicket(activeTicket.id);
+  const handleLeaveQueue = async () => {
+    if (!activeTicket || isSubmitting) return;
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      await cancelTicket(activeTicket.id);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not leave queue. Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const formattedCreatedAt = activeTicket
@@ -289,11 +314,12 @@ export const JoinQueuePage: React.FC = () => {
               ) : (
                 <button
                   type="button"
-                  onClick={handleLeaveQueue}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3.5 text-sm font-semibold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50 hover:ring-rose-300 active:scale-[0.99] transition cursor-pointer"
+                  disabled={isSubmitting}
+                  onClick={() => void handleLeaveQueue()}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3.5 text-sm font-semibold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50 hover:ring-rose-300 active:scale-[0.99] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <LogOut className="h-4 w-4" />
-                  Leave Queue
+                  {isSubmitting ? 'Leaving Queue...' : 'Leave Queue'}
                 </button>
               )}
             </div>
@@ -349,10 +375,10 @@ export const JoinQueuePage: React.FC = () => {
                     className="block w-full rounded-2xl bg-white py-3.5 pl-10 pr-4 text-sm text-slate-900 ring-1 ring-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600 transition"
                   />
                 </div>
-                {error && (
+                {(error || queueError) && (
                   <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-rose-600">
                     <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                    {error}
+                    {error ?? queueError}
                   </p>
                 )}
               </div>
@@ -402,10 +428,11 @@ export const JoinQueuePage: React.FC = () => {
               {/* Submit Button */}
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-4 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:ring-offset-2 active:scale-[0.99] transition cursor-pointer"
+                disabled={isSubmitting}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-4 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:ring-offset-2 active:scale-[0.99] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Ticket className="h-4 w-4" />
-                <span>Get Queue Ticket</span>
+                <span>{isSubmitting ? 'Issuing Ticket...' : 'Get Queue Ticket'}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
@@ -414,7 +441,7 @@ export const JoinQueuePage: React.FC = () => {
 
         {/* Footer Note */}
         <p className="mt-6 text-center text-xs text-slate-400">
-          Powered by QueueFlow • Instant multi-tab sync via BroadcastChannel
+          Powered by QueueFlow • Real-time sync via Supabase Realtime
         </p>
       </div>
     </div>

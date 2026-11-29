@@ -1,148 +1,213 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from './supabase';
+
 export type TicketStatus = 'waiting' | 'serving' | 'completed' | 'skipped';
 
 export interface QueueTicket {
   id: string;
   ticketNumber: string; // e.g., 'A-001'
   customerName: string;
-  partySize: string; // e.g., '1–2', '3–4', '5+'
+  partySize: string; // e.g., '1–2 people', '3–4 people', '5+ people'
   status: TicketStatus;
   counterNumber: number | string | null;
   createdAt: string; // ISO timestamp
 }
 
-interface BroadcastPayload {
-  type: 'QUEUE_SYNC';
-  tickets: QueueTicket[];
-  sequence: number;
-  timestamp: number;
-}
-
-const TICKETS_STORAGE_KEY = 'queueflow_tickets_v1';
-const SEQUENCE_STORAGE_KEY = 'queueflow_ticket_seq_v1';
-const ACTIVE_TICKET_SESSION_KEY = 'queueflow_active_ticket_id_v1';
-const CHANNEL_NAME = 'queueflow_realtime_channel_v1';
+export type RealtimeConnectionStatus = 'connecting' | 'live' | 'error';
 
 export const MINUTES_PER_GROUP = 5;
+export const STAFF_COUNTERS = [1, 2, 3] as const;
+
+const ACTIVE_TICKET_SESSION_KEY = 'queueflow_active_ticket_id_v1';
+
+interface RawTicketRow {
+  id: string | number;
+  ticket_number?: string;
+  ticketNumber?: string;
+  customer_name?: string;
+  customerName?: string;
+  party_size?: string | number;
+  partySize?: string | number;
+  status?: string;
+  counter_number?: number | string | null;
+  counterNumber?: number | string | null;
+  created_at?: string;
+  createdAt?: string;
+}
 
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
 
-let cachedRawTickets: string | null = null;
 let cachedTicketsSnapshot: QueueTicket[] = [];
+let cachedLoading = true;
+let cachedError: string | null = null;
+let cachedRealtimeStatus: RealtimeConnectionStatus = 'connecting';
 
 let cachedActiveTicketId: string | null = null;
 let activeTicketInitialized = false;
 
-let broadcastChannel: BroadcastChannel | null = null;
+let realtimeChannel: RealtimeChannel | null = null;
+let initialized = false;
 
-function notifyListeners() {
+function notifyListeners(): void {
   listeners.forEach((listener) => listener());
 }
 
-function ensureChannel(): BroadcastChannel | null {
-  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
-    return null;
-  }
-  if (!broadcastChannel) {
-    broadcastChannel = new BroadcastChannel(CHANNEL_NAME);
-    broadcastChannel.onmessage = (event: MessageEvent<BroadcastPayload>) => {
-      if (event.data?.type === 'QUEUE_SYNC') {
-        // Refresh local cache from payload/localStorage and notify React subscribers immediately
-        const serialized = JSON.stringify(event.data.tickets);
-        cachedRawTickets = serialized;
-        cachedTicketsSnapshot = event.data.tickets;
-        notifyListeners();
-      }
-    };
-  }
-  return broadcastChannel;
+function mapRowToTicket(row: RawTicketRow): QueueTicket {
+  const rawStatus = row.status;
+  const status: TicketStatus =
+    rawStatus === 'waiting' ||
+    rawStatus === 'serving' ||
+    rawStatus === 'completed' ||
+    rawStatus === 'skipped'
+      ? rawStatus
+      : 'waiting';
+
+  const rawCounter =
+    row.counter_number !== undefined ? row.counter_number : row.counterNumber;
+
+  return {
+    id: String(row.id),
+    ticketNumber: row.ticket_number ?? row.ticketNumber ?? 'A-000',
+    customerName: row.customer_name ?? row.customerName ?? 'Guest',
+    partySize: String(row.party_size ?? row.partySize ?? '1–2 people'),
+    status,
+    counterNumber: rawCounter ?? null,
+    createdAt: row.created_at ?? row.createdAt ?? new Date().toISOString(),
+  };
 }
 
-if (typeof window !== 'undefined') {
-  ensureChannel();
-  window.addEventListener('storage', (event: StorageEvent) => {
-    if (event.key === TICKETS_STORAGE_KEY || event.key === null) {
-      cachedRawTickets = null; // Force re-read on next getTickets()
-      notifyListeners();
-    }
-  });
+function sortTicketsByCreatedAt(tickets: QueueTicket[]): QueueTicket[] {
+  return [...tickets].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
 }
 
-function generateId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `tkt_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+function setTicketsSnapshot(tickets: QueueTicket[]): void {
+  cachedTicketsSnapshot = sortTicketsByCreatedAt(tickets);
+  notifyListeners();
 }
 
-function getNextSequence(existingTickets: QueueTicket[]): number {
-  const rawSeq = localStorage.getItem(SEQUENCE_STORAGE_KEY);
-  let currentMax = rawSeq ? parseInt(rawSeq, 10) : 0;
-  if (Number.isNaN(currentMax)) {
-    currentMax = 0;
-  }
+function upsertTicketInSnapshot(ticket: QueueTicket): void {
+  const exists = cachedTicketsSnapshot.some((t) => t.id === ticket.id);
+  const next = exists
+    ? cachedTicketsSnapshot.map((t) => (t.id === ticket.id ? ticket : t))
+    : [...cachedTicketsSnapshot, ticket];
+  setTicketsSnapshot(next);
+}
 
-  for (const ticket of existingTickets) {
-    const match = ticket.ticketNumber.match(/^A-(\d+)$/);
-    if (match) {
-      const parsed = parseInt(match[1], 10);
-      if (parsed > currentMax) {
-        currentMax = parsed;
-      }
-    }
+function removeTicketFromSnapshot(id: string): void {
+  const next = cachedTicketsSnapshot.filter((t) => t.id !== id);
+  if (next.length !== cachedTicketsSnapshot.length) {
+    setTicketsSnapshot(next);
   }
-
-  const next = currentMax + 1;
-  localStorage.setItem(SEQUENCE_STORAGE_KEY, String(next));
-  return next;
 }
 
 function formatTicketNumber(seq: number): string {
   return `A-${String(seq).padStart(3, '0')}`;
 }
 
-export function getTickets(): QueueTicket[] {
-  if (typeof window === 'undefined') {
+function getNextSequenceFromTickets(tickets: QueueTicket[]): number {
+  let maxSeq = 0;
+  for (const ticket of tickets) {
+    const match = ticket.ticketNumber.match(/^A-(\d+)$/);
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      if (parsed > maxSeq) {
+        maxSeq = parsed;
+      }
+    }
+  }
+  return maxSeq + 1;
+}
+
+export async function refreshTickets(): Promise<QueueTicket[]> {
+  const { data, error } = await supabase
+    .from('tickets')
+    .select('*')
+    .order('created_at', { ascending: true });
+
+  cachedLoading = false;
+
+  if (error) {
+    cachedError = error.message;
+    cachedRealtimeStatus = 'error';
+    notifyListeners();
     return cachedTicketsSnapshot;
   }
 
-  const raw = localStorage.getItem(TICKETS_STORAGE_KEY);
-  if (raw === cachedRawTickets) {
-    return cachedTicketsSnapshot;
-  }
-
-  cachedRawTickets = raw;
-  if (!raw) {
-    cachedTicketsSnapshot = [];
-    return cachedTicketsSnapshot;
-  }
-
-  try {
-    const parsed = JSON.parse(raw);
-    cachedTicketsSnapshot = Array.isArray(parsed) ? parsed : [];
-  } catch {
-    cachedTicketsSnapshot = [];
-  }
+  cachedError = null;
+  const mapped = (data ?? []).map((row) => mapRowToTicket(row as RawTicketRow));
+  setTicketsSnapshot(mapped);
   return cachedTicketsSnapshot;
 }
 
-function saveAndBroadcastTickets(tickets: QueueTicket[]): void {
-  const serialized = JSON.stringify(tickets);
-  localStorage.setItem(TICKETS_STORAGE_KEY, serialized);
-  cachedRawTickets = serialized;
-  cachedTicketsSnapshot = tickets;
+function ensureRealtimeInitialized(): void {
+  if (typeof window === 'undefined' || initialized) {
+    return;
+  }
+  initialized = true;
 
-  const sequence = parseInt(localStorage.getItem(SEQUENCE_STORAGE_KEY) || '0', 10) || 0;
-  const channel = ensureChannel();
-  channel?.postMessage({
-    type: 'QUEUE_SYNC',
-    tickets,
-    sequence,
-    timestamp: Date.now(),
-  } satisfies BroadcastPayload);
+  void refreshTickets();
 
-  notifyListeners();
+  realtimeChannel = supabase
+    .channel('public:tickets')
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'tickets' },
+      (payload) => {
+        if (payload.new) {
+          upsertTicketInSnapshot(mapRowToTicket(payload.new as RawTicketRow));
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'tickets' },
+      (payload) => {
+        if (payload.new) {
+          upsertTicketInSnapshot(mapRowToTicket(payload.new as RawTicketRow));
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'tickets' },
+      (payload) => {
+        const oldRow = payload.old as { id?: string | number } | null;
+        if (oldRow?.id !== undefined) {
+          removeTicketFromSnapshot(String(oldRow.id));
+        } else {
+          void refreshTickets();
+        }
+      }
+    )
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        cachedRealtimeStatus = cachedError ? 'error' : 'live';
+        notifyListeners();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        cachedRealtimeStatus = 'error';
+        notifyListeners();
+      }
+    });
+}
+
+export function getTickets(): QueueTicket[] {
+  return cachedTicketsSnapshot;
+}
+
+export function getQueueLoading(): boolean {
+  return cachedLoading;
+}
+
+export function getQueueError(): string | null {
+  return cachedError;
+}
+
+export function getRealtimeStatus(): RealtimeConnectionStatus {
+  return cachedRealtimeStatus;
 }
 
 export function getActiveTicketId(): string | null {
@@ -171,10 +236,15 @@ export function setActiveTicketId(id: string | null): void {
 }
 
 export function subscribeQueue(listener: Listener): () => void {
-  ensureChannel();
+  ensureRealtimeInitialized();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+    if (listeners.size === 0 && realtimeChannel) {
+      void supabase.removeChannel(realtimeChannel);
+      realtimeChannel = null;
+      initialized = false;
+    }
   };
 }
 
@@ -183,115 +253,138 @@ export interface CreateTicketInput {
   partySize: string;
 }
 
-export function createTicket(input: CreateTicketInput): QueueTicket {
-  const current = getTickets();
-  const nextSeq = getNextSequence(current);
+export async function createTicket(
+  input: CreateTicketInput
+): Promise<QueueTicket> {
+  const latest = await refreshTickets();
+  const nextSeq = getNextSequenceFromTickets(latest);
+  const ticketNumber = formatTicketNumber(nextSeq);
 
-  const newTicket: QueueTicket = {
-    id: generateId(),
-    ticketNumber: formatTicketNumber(nextSeq),
-    customerName: input.customerName.trim(),
-    partySize: input.partySize,
-    status: 'waiting',
-    counterNumber: null,
-    createdAt: new Date().toISOString(),
-  };
+  const { data, error } = await supabase
+    .from('tickets')
+    .insert({
+      ticket_number: ticketNumber,
+      customer_name: input.customerName.trim(),
+      party_size: input.partySize,
+      status: 'waiting',
+      counter_number: null,
+    })
+    .select('*')
+    .single();
 
-  const updated = [...current, newTicket];
-  cachedActiveTicketId = newTicket.id;
+  if (error || !data) {
+    const message = error?.message ?? 'Failed to create queue ticket.';
+    cachedError = message;
+    notifyListeners();
+    throw new Error(message);
+  }
+
+  cachedError = null;
+  const created = mapRowToTicket(data as RawTicketRow);
+  cachedActiveTicketId = created.id;
   activeTicketInitialized = true;
-  sessionStorage.setItem(ACTIVE_TICKET_SESSION_KEY, newTicket.id);
+  if (typeof window !== 'undefined') {
+    sessionStorage.setItem(ACTIVE_TICKET_SESSION_KEY, created.id);
+  }
 
-  saveAndBroadcastTickets(updated);
-  return newTicket;
+  upsertTicketInSnapshot(created);
+  return created;
 }
 
-export function leaveQueue(ticketId: string): void {
-  const current = getTickets();
-  const updated = current.filter((ticket) => ticket.id !== ticketId);
+export async function leaveQueue(ticketId: string): Promise<void> {
+  const { error } = await supabase.from('tickets').delete().eq('id', ticketId);
 
+  if (error) {
+    cachedError = error.message;
+    notifyListeners();
+    throw new Error(error.message);
+  }
+
+  cachedError = null;
   if (getActiveTicketId() === ticketId) {
     cachedActiveTicketId = null;
     activeTicketInitialized = true;
-    sessionStorage.removeItem(ACTIVE_TICKET_SESSION_KEY);
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem(ACTIVE_TICKET_SESSION_KEY);
+    }
   }
 
-  saveAndBroadcastTickets(updated);
+  removeTicketFromSnapshot(ticketId);
 }
 
-export function updateTicketStatus(
+export async function updateTicketStatus(
   ticketId: string,
   status: TicketStatus,
   counterNumber: number | string | null = null
-): QueueTicket | null {
-  const current = getTickets();
-  let updatedTicket: QueueTicket | null = null;
-
-  const updated = current.map((ticket) => {
-    if (ticket.id !== ticketId) {
-      return ticket;
-    }
-    updatedTicket = {
-      ...ticket,
+): Promise<QueueTicket | null> {
+  const { data, error } = await supabase
+    .from('tickets')
+    .update({
       status,
-      counterNumber: counterNumber !== undefined ? counterNumber : ticket.counterNumber,
-    };
-    return updatedTicket;
-  });
+      counter_number: counterNumber,
+    })
+    .eq('id', ticketId)
+    .select('*')
+    .single();
 
-  if (updatedTicket) {
-    saveAndBroadcastTickets(updated);
+  if (error) {
+    cachedError = error.message;
+    notifyListeners();
+    throw new Error(error.message);
   }
-  return updatedTicket;
+
+  if (!data) {
+    return null;
+  }
+
+  cachedError = null;
+  const updated = mapRowToTicket(data as RawTicketRow);
+  upsertTicketInSnapshot(updated);
+  return updated;
 }
 
-export const STAFF_COUNTERS = [1, 2, 3] as const;
-
-export function callNextTicket(counterNumber: number): QueueTicket | null {
-  const current = getTickets();
+export async function callNextTicket(
+  counterNumber: number
+): Promise<QueueTicket | null> {
+  const current = await refreshTickets();
 
   if (
     current.some(
       (ticket) =>
-        ticket.status === 'serving' && ticket.counterNumber === counterNumber
+        ticket.status === 'serving' &&
+        Number(ticket.counterNumber) === counterNumber
     )
   ) {
     return null;
   }
 
-  const waiting = current
-    .filter((ticket) => ticket.status === 'waiting')
-    .sort(
-      (a, b) =>
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-    );
-
+  const waiting = current.filter((ticket) => ticket.status === 'waiting');
   const nextTicket = waiting[0];
   if (!nextTicket) {
     return null;
   }
 
-  const updatedTicket: QueueTicket = {
-    ...nextTicket,
-    status: 'serving',
-    counterNumber,
-  };
-
-  const updated = current.map((ticket) =>
-    ticket.id === nextTicket.id ? updatedTicket : ticket
-  );
-
-  saveAndBroadcastTickets(updated);
-  return updatedTicket;
+  return updateTicketStatus(nextTicket.id, 'serving', counterNumber);
 }
 
-export function resetDailyQueue(): void {
+export async function resetDailyQueue(): Promise<void> {
+  const { error } = await supabase
+    .from('tickets')
+    .delete()
+    .not('id', 'is', null);
+
+  if (error) {
+    cachedError = error.message;
+    notifyListeners();
+    throw new Error(error.message);
+  }
+
+  cachedError = null;
+  cachedActiveTicketId = null;
+  activeTicketInitialized = true;
   if (typeof window !== 'undefined') {
-    localStorage.setItem(SEQUENCE_STORAGE_KEY, '0');
-    cachedActiveTicketId = null;
-    activeTicketInitialized = true;
     sessionStorage.removeItem(ACTIVE_TICKET_SESSION_KEY);
   }
 
-  saveAndBroadcastTickets([]);
+  setTicketsSnapshot([]);
 }
