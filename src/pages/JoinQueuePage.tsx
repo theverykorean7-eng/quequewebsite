@@ -1,30 +1,25 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   CheckCircle2,
   Clock,
   LogOut,
+  Minus,
+  Plus,
   Radio,
   Sparkles,
   Ticket,
   User,
   Users,
-  AlertCircle,
 } from 'lucide-react';
 import { useQueue } from '../hooks/useQueue';
-import { MINUTES_PER_GROUP, TicketStatus } from '../lib/queueStore';
-
-interface PartyOption {
-  value: string;
-  label: string;
-  sublabel: string;
-}
-
-const PARTY_OPTIONS: PartyOption[] = [
-  { value: '1–2 people', label: '1–2', sublabel: 'Solo or pair' },
-  { value: '3–4 people', label: '3–4', sublabel: 'Small group' },
-  { value: '5+ people', label: '5+', sublabel: 'Large party' },
-];
+import {
+  getTablesRequiredForPartyCount,
+  getTicketPrefixForPartyCount,
+  MINUTES_PER_GROUP,
+  TicketStatus,
+} from '../lib/queueStore';
 
 function getStatusBadge(status: TicketStatus, counterNumber: number | string | null) {
   switch (status) {
@@ -73,9 +68,19 @@ export const JoinQueuePage: React.FC = () => {
   } = useQueue();
 
   const [customerName, setCustomerName] = useState('');
-  const [partySize, setPartySize] = useState<string>(PARTY_OPTIONS[0].value);
+  const [partyCountInput, setPartyCountInput] = useState<string>('2');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const parsedPartyCount = Math.max(1, parseInt(partyCountInput, 10) || 1);
+  const ticketPrefix = getTicketPrefixForPartyCount(parsedPartyCount);
+  const tablesRequired = getTablesRequiredForPartyCount(parsedPartyCount);
+
+  const adjustPartyCount = (delta: number) => {
+    const next = Math.max(1, Math.min(99, parsedPartyCount + delta));
+    setPartyCountInput(String(next));
+    if (error) setError(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,12 +89,17 @@ export const JoinQueuePage: React.FC = () => {
       setError('Please enter your name to get a ticket.');
       return;
     }
+    const rawCount = parseInt(partyCountInput, 10);
+    if (Number.isNaN(rawCount) || rawCount < 1) {
+      setError('Please enter at least 1 person.');
+      return;
+    }
     setError(null);
     setIsSubmitting(true);
     try {
       await joinQueue({
         customerName: trimmed,
-        partySize,
+        partyCount: rawCount,
       });
       setCustomerName('');
     } catch (err) {
@@ -383,45 +393,78 @@ export const JoinQueuePage: React.FC = () => {
                 )}
               </div>
 
-              {/* Party Size Selector */}
+              {/* Party Size Input (Exact Number of People) */}
               <div>
-                <span className="block text-sm font-semibold text-slate-800 mb-2">
-                  Party Size
-                </span>
-                <div className="grid grid-cols-3 gap-2.5" role="radiogroup" aria-label="Party Size">
-                  {PARTY_OPTIONS.map((option) => {
-                    const selected = partySize === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        onClick={() => setPartySize(option.value)}
-                        className={`flex flex-col items-center justify-center rounded-2xl p-3.5 text-center transition cursor-pointer ${
-                          selected
-                            ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20 ring-2 ring-indigo-600'
-                            : 'bg-slate-50 text-slate-800 ring-1 ring-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        <Users
-                          className={`h-4 w-4 mb-1 ${
-                            selected ? 'text-indigo-100' : 'text-slate-500'
-                          }`}
-                        />
-                        <span className="text-base font-bold leading-tight">
-                          {option.label}
-                        </span>
-                        <span
-                          className={`text-[11px] mt-0.5 ${
-                            selected ? 'text-indigo-100' : 'text-slate-500'
-                          }`}
-                        >
-                          {option.sublabel}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <div className="flex items-center justify-between mb-2">
+                  <label
+                    htmlFor="partyCount"
+                    className="block text-sm font-semibold text-slate-800"
+                  >
+                    Number of People
+                  </label>
+                  <span className="text-xs font-medium text-slate-500">
+                    1–2: A • 3–4: B • 5+: C
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    aria-label="Decrease party size"
+                    onClick={() => adjustPartyCount(-1)}
+                    disabled={parsedPartyCount <= 1}
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-200/80 active:scale-95 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+
+                  <div className="relative flex-1">
+                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+                      <Users className="h-4 w-4" />
+                    </div>
+                    <input
+                      id="partyCount"
+                      name="partyCount"
+                      type="number"
+                      min={1}
+                      max={99}
+                      inputMode="numeric"
+                      value={partyCountInput}
+                      onChange={(e) => {
+                        setPartyCountInput(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      className="block w-full rounded-2xl bg-white py-3 pl-10 pr-16 text-center text-base font-bold text-slate-900 ring-1 ring-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-600 transition"
+                    />
+                    <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4 text-xs font-medium text-slate-500">
+                      {parsedPartyCount === 1 ? 'person' : 'people'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Increase party size"
+                    onClick={() => adjustPartyCount(1)}
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-200/80 active:scale-95 transition cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Live Category & Table Allocation Preview */}
+                <div className="mt-3 flex items-center justify-between rounded-2xl bg-indigo-50/70 px-4 py-2.5 text-xs ring-1 ring-indigo-200/70">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-600 text-xs font-extrabold text-white">
+                      {ticketPrefix}
+                    </span>
+                    <span className="font-semibold text-slate-800">
+                      Ticket Prefix{' '}
+                      <span className="text-indigo-700">{ticketPrefix}-xxx</span>
+                    </span>
+                  </div>
+                  <span className="font-bold text-indigo-700">
+                    {tablesRequired} {tablesRequired === 1 ? 'table' : 'tables'}
+                  </span>
                 </div>
               </div>
 

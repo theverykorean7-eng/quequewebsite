@@ -104,14 +104,39 @@ function removeTicketFromSnapshot(id: string): void {
   }
 }
 
-function formatTicketNumber(seq: number): string {
-  return `A-${String(seq).padStart(3, '0')}`;
+export type TicketPrefix = 'A' | 'B' | 'C';
+
+export function getTicketPrefixForPartyCount(partyCount: number): TicketPrefix {
+  if (partyCount <= 2) return 'A';
+  if (partyCount <= 4) return 'B';
+  return 'C';
 }
 
-function getNextSequenceFromTickets(tickets: QueueTicket[]): number {
+export function getTablesRequiredForPartyCount(partyCount: number): number {
+  const safeCount = Math.max(1, Math.floor(partyCount));
+  return 1 + Math.floor(safeCount / 5);
+}
+
+export function formatPartySizeLabel(partyCount: number): string {
+  const safeCount = Math.max(1, Math.floor(partyCount));
+  const tables = getTablesRequiredForPartyCount(safeCount);
+  const peopleLabel = safeCount === 1 ? '1 person' : `${safeCount} people`;
+  const tableLabel = tables === 1 ? '1 table' : `${tables} tables`;
+  return `${peopleLabel} (${tableLabel})`;
+}
+
+function formatTicketNumber(prefix: TicketPrefix, seq: number): string {
+  return `${prefix}-${String(seq).padStart(3, '0')}`;
+}
+
+function getNextSequenceFromTickets(
+  tickets: QueueTicket[],
+  prefix: TicketPrefix
+): number {
   let maxSeq = 0;
+  const pattern = new RegExp(`^${prefix}-(\\d+)$`);
   for (const ticket of tickets) {
-    const match = ticket.ticketNumber.match(/^A-(\d+)$/);
+    const match = ticket.ticketNumber.match(pattern);
     if (match) {
       const parsed = parseInt(match[1], 10);
       if (parsed > maxSeq) {
@@ -250,22 +275,25 @@ export function subscribeQueue(listener: Listener): () => void {
 
 export interface CreateTicketInput {
   customerName: string;
-  partySize: string;
+  partyCount: number;
 }
 
 export async function createTicket(
   input: CreateTicketInput
 ): Promise<QueueTicket> {
   const latest = await refreshTickets();
-  const nextSeq = getNextSequenceFromTickets(latest);
-  const ticketNumber = formatTicketNumber(nextSeq);
+  const safeCount = Math.max(1, Math.floor(input.partyCount));
+  const prefix = getTicketPrefixForPartyCount(safeCount);
+  const nextSeq = getNextSequenceFromTickets(latest, prefix);
+  const ticketNumber = formatTicketNumber(prefix, nextSeq);
+  const partySize = formatPartySizeLabel(safeCount);
 
   const { data, error } = await supabase
     .from('tickets')
     .insert({
       ticket_number: ticketNumber,
       customer_name: input.customerName.trim(),
-      party_size: input.partySize,
+      party_size: partySize,
       status: 'waiting',
       counter_number: null,
     })
