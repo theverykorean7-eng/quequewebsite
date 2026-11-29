@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   BellRing,
@@ -12,6 +13,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Store,
   Ticket,
   Users,
   UserX,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useQueue } from '../hooks/useQueue';
 import {
+  formatBranchLabel,
   formatPartySizeForDisplay,
   LanguageSwitcher,
   useI18n,
@@ -64,8 +67,11 @@ function formatWaitDuration(createdAt: string, nowMs: number): string {
 }
 
 export const StaffDashboardPage: React.FC = () => {
+  const { storeId: routeStoreId } = useParams<{ storeId?: string }>();
+  const navigate = useNavigate();
   const { lang, t } = useI18n();
   const {
+    storeId,
     waitingTickets,
     servingTickets,
     completedTickets,
@@ -74,7 +80,7 @@ export const StaffDashboardPage: React.FC = () => {
     callNext,
     setTicketStatus,
     resetQueue,
-  } = useQueue();
+  } = useQueue(routeStoreId);
 
   const [isUnlocked, setIsUnlocked] = useState<boolean>(readInitialAuth);
   const [passcodeInput, setPasscodeInput] = useState('');
@@ -207,7 +213,11 @@ export const StaffDashboardPage: React.FC = () => {
     return (
       <div className="min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.12),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(30,58,138,0.25),_transparent_60%)] px-4 py-10 flex flex-col items-center justify-center">
         <div className="w-full max-w-sm">
-          <div className="flex justify-end mb-4">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <span className="inline-flex items-center gap-1.5 rounded-2xl bg-[#0b1329] px-3 py-1.5 text-xs font-bold text-amber-300 ring-1 ring-amber-400/25">
+              <Store className="h-3.5 w-3.5 text-amber-400" />
+              {formatBranchLabel(storeId, lang)}
+            </span>
             <LanguageSwitcher compact />
           </div>
           <div className="rounded-3xl bg-[#0b1329]/95 p-7 shadow-2xl shadow-black/50 ring-1 ring-amber-400/25">
@@ -285,12 +295,39 @@ export const StaffDashboardPage: React.FC = () => {
         <header className="rounded-3xl bg-[#0b1329]/95 p-5 sm:p-6 shadow-xl shadow-black/40 ring-1 ring-amber-400/20 space-y-5">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-400/25 mb-2">
-                <Radio className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
-                <span>{t.liveSyncActive}</span>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <div className="inline-flex items-center gap-2 rounded-full bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-400/25">
+                  <Radio className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
+                  <span>{t.liveSyncActive}</span>
+                </div>
+                <div className="inline-flex items-center gap-1 rounded-full bg-[#070d1f] p-1 ring-1 ring-amber-400/25">
+                  <Store className="h-3.5 w-3.5 text-amber-400 ml-1.5 mr-0.5" />
+                  {['1', '2', '3'].map((branch) => {
+                    const active = storeId === branch;
+                    return (
+                      <button
+                        key={branch}
+                        type="button"
+                        onClick={() => navigate(`/${branch}/staff`)}
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold transition cursor-pointer ${
+                          active
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-300 hover:text-amber-200'
+                        }`}
+                      >
+                        {formatBranchLabel(branch, lang)}
+                      </button>
+                    );
+                  })}
+                  {!['1', '2', '3'].includes(storeId) && (
+                    <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-xs font-bold text-slate-950">
+                      {formatBranchLabel(storeId, lang)}
+                    </span>
+                  )}
+                </div>
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                {t.staffDashboard}
+                {t.staffDashboard} · {formatBranchLabel(storeId, lang)}
               </h1>
               <p className="mt-1 text-sm text-slate-300">
                 {t.staffDashboardDesc}

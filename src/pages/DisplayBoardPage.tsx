@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import {
   BellRing,
   Clock,
   Radio,
   Sparkles,
+  Store,
   Tv,
   Users,
   Volume2,
@@ -12,6 +14,7 @@ import {
 import { useQueue } from '../hooks/useQueue';
 import { enableDoorbellSound, playDoorbellChime } from '../lib/chime';
 import {
+  formatBranchLabel,
   formatPartySizeForDisplay,
   LanguageSwitcher,
   useI18n,
@@ -22,8 +25,9 @@ const HIGHLIGHT_DURATION_MS = 4500;
 const NEXT_IN_LINE_LIMIT = 5;
 
 export const DisplayBoardPage: React.FC = () => {
+  const { storeId: routeStoreId } = useParams<{ storeId?: string }>();
   const { lang, t } = useI18n();
-  const { servingTickets, waitingTickets } = useQueue();
+  const { storeId, servingTickets, waitingTickets } = useQueue(routeStoreId);
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
@@ -161,10 +165,14 @@ export const DisplayBoardPage: React.FC = () => {
             <Tv className="h-6 w-6" />
           </div>
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
                 {t.queueStatusBoard}
               </h1>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-xs font-black text-slate-950">
+                <Store className="h-3.5 w-3.5" />
+                {formatBranchLabel(storeId, lang)}
+              </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-300 ring-1 ring-amber-400/30">
                 <Radio className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
                 {t.liveSyncShort}
@@ -363,7 +371,8 @@ export const DisplayBoardPage: React.FC = () => {
                 {t.noTicketsWaiting}
               </p>
               <p className="mt-1 text-sm text-slate-400">
-                {t.joinAnytimeAt} <span className="text-amber-300">/join</span>
+                {t.joinAnytimeAt}{' '}
+                <span className="text-amber-300">/{storeId}/join</span>
               </p>
             </div>
           ) : (

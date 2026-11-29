@@ -13,7 +13,10 @@ export const App: React.FC = () => {
           <Route path="/join" element={<JoinQueuePage />} />
           <Route path="/staff" element={<StaffDashboardPage />} />
           <Route path="/display" element={<DisplayBoardPage />} />
-          <Route path="*" element={<Navigate to="/join" replace />} />
+          <Route path="/:storeId/join" element={<JoinQueuePage />} />
+          <Route path="/:storeId/staff" element={<StaffDashboardPage />} />
+          <Route path="/:storeId/display" element={<DisplayBoardPage />} />
+          <Route path="*" element={<Navigate to="/1/join" replace />} />
         </Routes>
       </BrowserRouter>
     </LanguageProvider>

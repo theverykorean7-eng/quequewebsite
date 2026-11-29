@@ -2,12 +2,14 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
 export type TicketStatus = 'waiting' | 'serving' | 'completed' | 'skipped';
+export type TicketPrefix = 'A' | 'B' | 'C';
 
 export interface QueueTicket {
   id: string;
-  ticketNumber: string; // e.g., 'A-001'
+  storeId: string;
+  ticketNumber: string; // e.g., 'A-001', 'B-001', 'C-001'
   customerName: string;
-  partySize: string; // e.g., '1–2 people', '3–4 people', '5+ people'
+  partySize: string; // e.g., '2 people (1 table)', '6 people (2 tables)'
   status: TicketStatus;
   counterNumber: number | string | null;
   createdAt: string; // ISO timestamp
@@ -15,13 +17,23 @@ export interface QueueTicket {
 
 export type RealtimeConnectionStatus = 'connecting' | 'live' | 'error';
 
+export const DEFAULT_STORE_ID = '1';
 export const MINUTES_PER_GROUP = 5;
 export const STAFF_COUNTERS = [1, 2, 3] as const;
 
-const ACTIVE_TICKET_SESSION_KEY = 'queueflow_active_ticket_id_v1';
+export function normalizeStoreId(raw?: string | null): string {
+  const cleaned = (raw ?? '').trim().toLowerCase();
+  return cleaned || DEFAULT_STORE_ID;
+}
+
+function getActiveTicketSessionKey(storeId: string): string {
+  return `queueflow_active_ticket_id_${storeId}_v1`;
+}
 
 interface RawTicketRow {
   id: string | number;
+  store_id?: string | number | null;
+  storeId?: string | number | null;
   ticket_number?: string;
   ticketNumber?: string;
   customer_name?: string;
@@ -37,24 +49,47 @@ interface RawTicketRow {
 
 type Listener = () => void;
 
-const listeners = new Set<Listener>();
-
-let cachedTicketsSnapshot: QueueTicket[] = [];
-let cachedLoading = true;
-let cachedError: string | null = null;
-let cachedRealtimeStatus: RealtimeConnectionStatus = 'connecting';
-
-let cachedActiveTicketId: string | null = null;
-let activeTicketInitialized = false;
-
-let realtimeChannel: RealtimeChannel | null = null;
-let initialized = false;
-
-function notifyListeners(): void {
-  listeners.forEach((listener) => listener());
+interface StoreRuntime {
+  storeId: string;
+  listeners: Set<Listener>;
+  ticketsSnapshot: QueueTicket[];
+  loading: boolean;
+  error: string | null;
+  realtimeStatus: RealtimeConnectionStatus;
+  activeTicketId: string | null;
+  activeTicketInitialized: boolean;
+  realtimeChannel: RealtimeChannel | null;
+  initialized: boolean;
 }
 
-function mapRowToTicket(row: RawTicketRow): QueueTicket {
+const storeRuntimes = new Map<string, StoreRuntime>();
+
+function getStoreRuntime(rawStoreId?: string | null): StoreRuntime {
+  const storeId = normalizeStoreId(rawStoreId);
+  let runtime = storeRuntimes.get(storeId);
+  if (!runtime) {
+    runtime = {
+      storeId,
+      listeners: new Set<Listener>(),
+      ticketsSnapshot: [],
+      loading: true,
+      error: null,
+      realtimeStatus: 'connecting',
+      activeTicketId: null,
+      activeTicketInitialized: false,
+      realtimeChannel: null,
+      initialized: false,
+    };
+    storeRuntimes.set(storeId, runtime);
+  }
+  return runtime;
+}
+
+function notifyStoreListeners(runtime: StoreRuntime): void {
+  runtime.listeners.forEach((listener) => listener());
+}
+
+function mapRowToTicket(row: RawTicketRow, fallbackStoreId: string): QueueTicket {
   const rawStatus = row.status;
   const status: TicketStatus =
     rawStatus === 'waiting' ||
@@ -67,11 +102,19 @@ function mapRowToTicket(row: RawTicketRow): QueueTicket {
   const rawCounter =
     row.counter_number !== undefined ? row.counter_number : row.counterNumber;
 
+  const rawStore =
+    row.store_id !== undefined && row.store_id !== null
+      ? String(row.store_id)
+      : row.storeId !== undefined && row.storeId !== null
+        ? String(row.storeId)
+        : fallbackStoreId;
+
   return {
     id: String(row.id),
+    storeId: normalizeStoreId(rawStore),
     ticketNumber: row.ticket_number ?? row.ticketNumber ?? 'A-000',
     customerName: row.customer_name ?? row.customerName ?? 'Guest',
-    partySize: String(row.party_size ?? row.partySize ?? '1–2 people'),
+    partySize: String(row.party_size ?? row.partySize ?? '2 people (1 table)'),
     status,
     counterNumber: rawCounter ?? null,
     createdAt: row.created_at ?? row.createdAt ?? new Date().toISOString(),
@@ -84,27 +127,26 @@ function sortTicketsByCreatedAt(tickets: QueueTicket[]): QueueTicket[] {
   );
 }
 
-function setTicketsSnapshot(tickets: QueueTicket[]): void {
-  cachedTicketsSnapshot = sortTicketsByCreatedAt(tickets);
-  notifyListeners();
+function setTicketsSnapshot(runtime: StoreRuntime, tickets: QueueTicket[]): void {
+  runtime.ticketsSnapshot = sortTicketsByCreatedAt(tickets);
+  notifyStoreListeners(runtime);
 }
 
-function upsertTicketInSnapshot(ticket: QueueTicket): void {
-  const exists = cachedTicketsSnapshot.some((t) => t.id === ticket.id);
+function upsertTicketInSnapshot(runtime: StoreRuntime, ticket: QueueTicket): void {
+  if (ticket.storeId !== runtime.storeId) return;
+  const exists = runtime.ticketsSnapshot.some((t) => t.id === ticket.id);
   const next = exists
-    ? cachedTicketsSnapshot.map((t) => (t.id === ticket.id ? ticket : t))
-    : [...cachedTicketsSnapshot, ticket];
-  setTicketsSnapshot(next);
+    ? runtime.ticketsSnapshot.map((t) => (t.id === ticket.id ? ticket : t))
+    : [...runtime.ticketsSnapshot, ticket];
+  setTicketsSnapshot(runtime, next);
 }
 
-function removeTicketFromSnapshot(id: string): void {
-  const next = cachedTicketsSnapshot.filter((t) => t.id !== id);
-  if (next.length !== cachedTicketsSnapshot.length) {
-    setTicketsSnapshot(next);
+function removeTicketFromSnapshot(runtime: StoreRuntime, id: string): void {
+  const next = runtime.ticketsSnapshot.filter((t) => t.id !== id);
+  if (next.length !== runtime.ticketsSnapshot.length) {
+    setTicketsSnapshot(runtime, next);
   }
 }
-
-export type TicketPrefix = 'A' | 'B' | 'C';
 
 export function getTicketPrefixForPartyCount(partyCount: number): TicketPrefix {
   if (partyCount <= 2) return 'A';
@@ -147,128 +189,182 @@ function getNextSequenceFromTickets(
   return maxSeq + 1;
 }
 
-export async function refreshTickets(): Promise<QueueTicket[]> {
+export async function refreshTickets(
+  rawStoreId: string = DEFAULT_STORE_ID
+): Promise<QueueTicket[]> {
+  const runtime = getStoreRuntime(rawStoreId);
   const { data, error } = await supabase
     .from('tickets')
     .select('*')
+    .eq('store_id', runtime.storeId)
     .order('created_at', { ascending: true });
 
-  cachedLoading = false;
+  runtime.loading = false;
 
   if (error) {
-    cachedError = error.message;
-    cachedRealtimeStatus = 'error';
-    notifyListeners();
-    return cachedTicketsSnapshot;
+    runtime.error = error.message;
+    runtime.realtimeStatus = 'error';
+    notifyStoreListeners(runtime);
+    return runtime.ticketsSnapshot;
   }
 
-  cachedError = null;
-  const mapped = (data ?? []).map((row) => mapRowToTicket(row as RawTicketRow));
-  setTicketsSnapshot(mapped);
-  return cachedTicketsSnapshot;
+  runtime.error = null;
+  const mapped = (data ?? []).map((row) =>
+    mapRowToTicket(row as RawTicketRow, runtime.storeId)
+  );
+  setTicketsSnapshot(runtime, mapped);
+  return runtime.ticketsSnapshot;
 }
 
-function ensureRealtimeInitialized(): void {
-  if (typeof window === 'undefined' || initialized) {
+function ensureRealtimeInitialized(runtime: StoreRuntime): void {
+  if (typeof window === 'undefined' || runtime.initialized) {
     return;
   }
-  initialized = true;
+  runtime.initialized = true;
 
-  void refreshTickets();
+  void refreshTickets(runtime.storeId);
 
-  realtimeChannel = supabase
-    .channel('public:tickets')
+  const channelName = `public:tickets:store=${runtime.storeId}`;
+  runtime.realtimeChannel = supabase
+    .channel(channelName)
     .on(
       'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'tickets' },
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'tickets',
+        filter: `store_id=eq.${runtime.storeId}`,
+      },
       (payload) => {
         if (payload.new) {
-          upsertTicketInSnapshot(mapRowToTicket(payload.new as RawTicketRow));
+          upsertTicketInSnapshot(
+            runtime,
+            mapRowToTicket(payload.new as RawTicketRow, runtime.storeId)
+          );
         }
       }
     )
     .on(
       'postgres_changes',
-      { event: 'UPDATE', schema: 'public', table: 'tickets' },
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'tickets',
+        filter: `store_id=eq.${runtime.storeId}`,
+      },
       (payload) => {
         if (payload.new) {
-          upsertTicketInSnapshot(mapRowToTicket(payload.new as RawTicketRow));
+          upsertTicketInSnapshot(
+            runtime,
+            mapRowToTicket(payload.new as RawTicketRow, runtime.storeId)
+          );
         }
       }
     )
     .on(
       'postgres_changes',
-      { event: 'DELETE', schema: 'public', table: 'tickets' },
+      {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'tickets',
+      },
       (payload) => {
-        const oldRow = payload.old as { id?: string | number } | null;
+        const oldRow = payload.old as {
+          id?: string | number;
+          store_id?: string | number;
+        } | null;
+        if (
+          oldRow?.store_id !== undefined &&
+          normalizeStoreId(String(oldRow.store_id)) !== runtime.storeId
+        ) {
+          return;
+        }
         if (oldRow?.id !== undefined) {
-          removeTicketFromSnapshot(String(oldRow.id));
+          removeTicketFromSnapshot(runtime, String(oldRow.id));
         } else {
-          void refreshTickets();
+          void refreshTickets(runtime.storeId);
         }
       }
     )
     .subscribe((status) => {
       if (status === 'SUBSCRIBED') {
-        cachedRealtimeStatus = cachedError ? 'error' : 'live';
-        notifyListeners();
+        runtime.realtimeStatus = runtime.error ? 'error' : 'live';
+        notifyStoreListeners(runtime);
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        cachedRealtimeStatus = 'error';
-        notifyListeners();
+        runtime.realtimeStatus = 'error';
+        notifyStoreListeners(runtime);
       }
     });
 }
 
-export function getTickets(): QueueTicket[] {
-  return cachedTicketsSnapshot;
+export function getTickets(rawStoreId: string = DEFAULT_STORE_ID): QueueTicket[] {
+  return getStoreRuntime(rawStoreId).ticketsSnapshot;
 }
 
-export function getQueueLoading(): boolean {
-  return cachedLoading;
+export function getQueueLoading(rawStoreId: string = DEFAULT_STORE_ID): boolean {
+  return getStoreRuntime(rawStoreId).loading;
 }
 
-export function getQueueError(): string | null {
-  return cachedError;
+export function getQueueError(
+  rawStoreId: string = DEFAULT_STORE_ID
+): string | null {
+  return getStoreRuntime(rawStoreId).error;
 }
 
-export function getRealtimeStatus(): RealtimeConnectionStatus {
-  return cachedRealtimeStatus;
+export function getRealtimeStatus(
+  rawStoreId: string = DEFAULT_STORE_ID
+): RealtimeConnectionStatus {
+  return getStoreRuntime(rawStoreId).realtimeStatus;
 }
 
-export function getActiveTicketId(): string | null {
+export function getActiveTicketId(
+  rawStoreId: string = DEFAULT_STORE_ID
+): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  if (!activeTicketInitialized) {
-    cachedActiveTicketId = sessionStorage.getItem(ACTIVE_TICKET_SESSION_KEY);
-    activeTicketInitialized = true;
+  const runtime = getStoreRuntime(rawStoreId);
+  if (!runtime.activeTicketInitialized) {
+    runtime.activeTicketId = sessionStorage.getItem(
+      getActiveTicketSessionKey(runtime.storeId)
+    );
+    runtime.activeTicketInitialized = true;
   }
-  return cachedActiveTicketId;
+  return runtime.activeTicketId;
 }
 
-export function setActiveTicketId(id: string | null): void {
+export function setActiveTicketId(
+  rawStoreId: string = DEFAULT_STORE_ID,
+  id: string | null = null
+): void {
   if (typeof window === 'undefined') {
     return;
   }
-  cachedActiveTicketId = id;
-  activeTicketInitialized = true;
+  const runtime = getStoreRuntime(rawStoreId);
+  runtime.activeTicketId = id;
+  runtime.activeTicketInitialized = true;
+  const key = getActiveTicketSessionKey(runtime.storeId);
   if (id) {
-    sessionStorage.setItem(ACTIVE_TICKET_SESSION_KEY, id);
+    sessionStorage.setItem(key, id);
   } else {
-    sessionStorage.removeItem(ACTIVE_TICKET_SESSION_KEY);
+    sessionStorage.removeItem(key);
   }
-  notifyListeners();
+  notifyStoreListeners(runtime);
 }
 
-export function subscribeQueue(listener: Listener): () => void {
-  ensureRealtimeInitialized();
-  listeners.add(listener);
+export function subscribeQueue(
+  rawStoreId: string,
+  listener: Listener
+): () => void {
+  const runtime = getStoreRuntime(rawStoreId);
+  ensureRealtimeInitialized(runtime);
+  runtime.listeners.add(listener);
   return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && realtimeChannel) {
-      void supabase.removeChannel(realtimeChannel);
-      realtimeChannel = null;
-      initialized = false;
+    runtime.listeners.delete(listener);
+    if (runtime.listeners.size === 0 && runtime.realtimeChannel) {
+      void supabase.removeChannel(runtime.realtimeChannel);
+      runtime.realtimeChannel = null;
+      runtime.initialized = false;
     }
   };
 }
@@ -279,9 +375,11 @@ export interface CreateTicketInput {
 }
 
 export async function createTicket(
+  rawStoreId: string,
   input: CreateTicketInput
 ): Promise<QueueTicket> {
-  const latest = await refreshTickets();
+  const runtime = getStoreRuntime(rawStoreId);
+  const latest = await refreshTickets(runtime.storeId);
   const safeCount = Math.max(1, Math.floor(input.partyCount));
   const prefix = getTicketPrefixForPartyCount(safeCount);
   const nextSeq = getNextSequenceFromTickets(latest, prefix);
@@ -291,6 +389,7 @@ export async function createTicket(
   const { data, error } = await supabase
     .from('tickets')
     .insert({
+      store_id: runtime.storeId,
       ticket_number: ticketNumber,
       customer_name: input.customerName.trim(),
       party_size: partySize,
@@ -302,49 +401,62 @@ export async function createTicket(
 
   if (error || !data) {
     const message = error?.message ?? 'Failed to create queue ticket.';
-    cachedError = message;
-    notifyListeners();
+    runtime.error = message;
+    notifyStoreListeners(runtime);
     throw new Error(message);
   }
 
-  cachedError = null;
-  const created = mapRowToTicket(data as RawTicketRow);
-  cachedActiveTicketId = created.id;
-  activeTicketInitialized = true;
+  runtime.error = null;
+  const created = mapRowToTicket(data as RawTicketRow, runtime.storeId);
+  runtime.activeTicketId = created.id;
+  runtime.activeTicketInitialized = true;
   if (typeof window !== 'undefined') {
-    sessionStorage.setItem(ACTIVE_TICKET_SESSION_KEY, created.id);
+    sessionStorage.setItem(
+      getActiveTicketSessionKey(runtime.storeId),
+      created.id
+    );
   }
 
-  upsertTicketInSnapshot(created);
+  upsertTicketInSnapshot(runtime, created);
   return created;
 }
 
-export async function leaveQueue(ticketId: string): Promise<void> {
-  const { error } = await supabase.from('tickets').delete().eq('id', ticketId);
+export async function leaveQueue(
+  rawStoreId: string,
+  ticketId: string
+): Promise<void> {
+  const runtime = getStoreRuntime(rawStoreId);
+  const { error } = await supabase
+    .from('tickets')
+    .delete()
+    .eq('id', ticketId)
+    .eq('store_id', runtime.storeId);
 
   if (error) {
-    cachedError = error.message;
-    notifyListeners();
+    runtime.error = error.message;
+    notifyStoreListeners(runtime);
     throw new Error(error.message);
   }
 
-  cachedError = null;
-  if (getActiveTicketId() === ticketId) {
-    cachedActiveTicketId = null;
-    activeTicketInitialized = true;
+  runtime.error = null;
+  if (getActiveTicketId(runtime.storeId) === ticketId) {
+    runtime.activeTicketId = null;
+    runtime.activeTicketInitialized = true;
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem(ACTIVE_TICKET_SESSION_KEY);
+      sessionStorage.removeItem(getActiveTicketSessionKey(runtime.storeId));
     }
   }
 
-  removeTicketFromSnapshot(ticketId);
+  removeTicketFromSnapshot(runtime, ticketId);
 }
 
 export async function updateTicketStatus(
+  rawStoreId: string,
   ticketId: string,
   status: TicketStatus,
   counterNumber: number | string | null = null
 ): Promise<QueueTicket | null> {
+  const runtime = getStoreRuntime(rawStoreId);
   const { data, error } = await supabase
     .from('tickets')
     .update({
@@ -352,12 +464,13 @@ export async function updateTicketStatus(
       counter_number: counterNumber,
     })
     .eq('id', ticketId)
+    .eq('store_id', runtime.storeId)
     .select('*')
     .single();
 
   if (error) {
-    cachedError = error.message;
-    notifyListeners();
+    runtime.error = error.message;
+    notifyStoreListeners(runtime);
     throw new Error(error.message);
   }
 
@@ -365,16 +478,18 @@ export async function updateTicketStatus(
     return null;
   }
 
-  cachedError = null;
-  const updated = mapRowToTicket(data as RawTicketRow);
-  upsertTicketInSnapshot(updated);
+  runtime.error = null;
+  const updated = mapRowToTicket(data as RawTicketRow, runtime.storeId);
+  upsertTicketInSnapshot(runtime, updated);
   return updated;
 }
 
 export async function callNextTicket(
+  rawStoreId: string,
   counterNumber: number
 ): Promise<QueueTicket | null> {
-  const current = await refreshTickets();
+  const runtime = getStoreRuntime(rawStoreId);
+  const current = await refreshTickets(runtime.storeId);
 
   if (
     current.some(
@@ -392,27 +507,33 @@ export async function callNextTicket(
     return null;
   }
 
-  return updateTicketStatus(nextTicket.id, 'serving', counterNumber);
+  return updateTicketStatus(
+    runtime.storeId,
+    nextTicket.id,
+    'serving',
+    counterNumber
+  );
 }
 
-export async function resetDailyQueue(): Promise<void> {
+export async function resetDailyQueue(rawStoreId: string): Promise<void> {
+  const runtime = getStoreRuntime(rawStoreId);
   const { error } = await supabase
     .from('tickets')
     .delete()
-    .not('id', 'is', null);
+    .eq('store_id', runtime.storeId);
 
   if (error) {
-    cachedError = error.message;
-    notifyListeners();
+    runtime.error = error.message;
+    notifyStoreListeners(runtime);
     throw new Error(error.message);
   }
 
-  cachedError = null;
-  cachedActiveTicketId = null;
-  activeTicketInitialized = true;
+  runtime.error = null;
+  runtime.activeTicketId = null;
+  runtime.activeTicketInitialized = true;
   if (typeof window !== 'undefined') {
-    sessionStorage.removeItem(ACTIVE_TICKET_SESSION_KEY);
+    sessionStorage.removeItem(getActiveTicketSessionKey(runtime.storeId));
   }
 
-  setTicketsSnapshot([]);
+  setTicketsSnapshot(runtime, []);
 }

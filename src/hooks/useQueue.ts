@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   callNextTicket,
   createTicket,
   CreateTicketInput,
+  DEFAULT_STORE_ID,
   getActiveTicketId,
   getQueueError,
   getQueueLoading,
@@ -10,6 +11,7 @@ import {
   getTickets,
   leaveQueue,
   MINUTES_PER_GROUP,
+  normalizeStoreId,
   QueueTicket,
   refreshTickets,
   resetDailyQueue,
@@ -19,26 +21,37 @@ import {
   updateTicketStatus,
 } from '../lib/queueStore';
 
-export function useQueue() {
-  const tickets = useSyncExternalStore(subscribeQueue, getTickets, getTickets);
+export function useQueue(rawStoreId: string = DEFAULT_STORE_ID) {
+  const storeId = normalizeStoreId(rawStoreId);
+
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeQueue(storeId, listener),
+    [storeId]
+  );
+
+  const tickets = useSyncExternalStore(
+    subscribe,
+    () => getTickets(storeId),
+    () => getTickets(storeId)
+  );
   const loading = useSyncExternalStore(
-    subscribeQueue,
-    getQueueLoading,
+    subscribe,
+    () => getQueueLoading(storeId),
     () => true
   );
   const queueError = useSyncExternalStore(
-    subscribeQueue,
-    getQueueError,
+    subscribe,
+    () => getQueueError(storeId),
     () => null
   );
   const realtimeStatus = useSyncExternalStore(
-    subscribeQueue,
-    getRealtimeStatus,
+    subscribe,
+    () => getRealtimeStatus(storeId),
     () => 'connecting' as const
   );
   const activeTicketId = useSyncExternalStore(
-    subscribeQueue,
-    getActiveTicketId,
+    subscribe,
+    () => getActiveTicketId(storeId),
     () => null
   );
 
@@ -50,9 +63,9 @@ export function useQueue() {
   // Clean up stale session ID once initial load finishes if ticket was removed externally
   useEffect(() => {
     if (!loading && activeTicketId && !activeTicket) {
-      setActiveTicketId(null);
+      setActiveTicketId(storeId, null);
     }
-  }, [loading, activeTicketId, activeTicket]);
+  }, [loading, activeTicketId, activeTicket, storeId]);
 
   const waitingTickets = useMemo(
     () =>
@@ -91,6 +104,7 @@ export function useQueue() {
   const estimatedWaitMinutes = peopleAhead * MINUTES_PER_GROUP;
 
   return {
+    storeId,
     tickets,
     waitingTickets,
     servingTickets,
@@ -102,16 +116,16 @@ export function useQueue() {
     loading,
     queueError,
     realtimeStatus,
-    refreshQueue: () => refreshTickets(),
-    joinQueue: (input: CreateTicketInput) => createTicket(input),
-    cancelTicket: (ticketId: string) => leaveQueue(ticketId),
-    dismissActiveTicket: () => setActiveTicketId(null),
-    callNext: (counterNumber: number) => callNextTicket(counterNumber),
-    resetQueue: () => resetDailyQueue(),
+    refreshQueue: () => refreshTickets(storeId),
+    joinQueue: (input: CreateTicketInput) => createTicket(storeId, input),
+    cancelTicket: (ticketId: string) => leaveQueue(storeId, ticketId),
+    dismissActiveTicket: () => setActiveTicketId(storeId, null),
+    callNext: (counterNumber: number) => callNextTicket(storeId, counterNumber),
+    resetQueue: () => resetDailyQueue(storeId),
     setTicketStatus: (
       ticketId: string,
       status: TicketStatus,
       counterNumber?: number | string | null
-    ) => updateTicketStatus(ticketId, status, counterNumber ?? null),
+    ) => updateTicketStatus(storeId, ticketId, status, counterNumber ?? null),
   };
 }

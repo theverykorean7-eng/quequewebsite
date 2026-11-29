@@ -465,6 +465,17 @@ export function useI18n(): I18nContextValue {
   return ctx;
 }
 
+export function formatBranchLabel(storeId: string, lang: Language): string {
+  const isNumeric = /^\d+$/.test(storeId);
+  if (lang === 'ko') {
+    return isNumeric ? `${storeId}호점` : `${storeId} 지점`;
+  }
+  if (lang === 'th') {
+    return `สาขา ${storeId}`;
+  }
+  return `Branch ${storeId}`;
+}
+
 export function formatPartySizeForDisplay(
   rawPartySize: string,
   lang: Language

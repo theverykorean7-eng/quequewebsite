@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
@@ -9,12 +10,14 @@ import {
   Plus,
   Radio,
   Sparkles,
+  Store,
   Ticket,
   User,
   Users,
 } from 'lucide-react';
 import { useQueue } from '../hooks/useQueue';
 import {
+  formatBranchLabel,
   formatPartySizeForDisplay,
   LanguageSwitcher,
   TranslationKeys,
@@ -68,8 +71,10 @@ function getStatusBadge(
 }
 
 export const JoinQueuePage: React.FC = () => {
+  const { storeId: routeStoreId } = useParams<{ storeId?: string }>();
   const { lang, t } = useI18n();
   const {
+    storeId,
     waitingTickets,
     activeTicket,
     peopleAhead,
@@ -78,7 +83,7 @@ export const JoinQueuePage: React.FC = () => {
     joinQueue,
     cancelTicket,
     dismissActiveTicket,
-  } = useQueue();
+  } = useQueue(routeStoreId);
 
   const [customerName, setCustomerName] = useState('');
   const [partyCountInput, setPartyCountInput] = useState<string>('2');
@@ -157,8 +162,12 @@ export const JoinQueuePage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.12),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(30,58,138,0.25),_transparent_60%)] px-4 py-8 sm:py-12 flex flex-col items-center justify-center">
       <div className="w-full max-w-md">
-        {/* Top Language Bar */}
-        <div className="flex justify-end mb-4">
+        {/* Top Branch & Language Bar */}
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <span className="inline-flex items-center gap-1.5 rounded-2xl bg-[#0b1329] px-3 py-1.5 text-xs font-bold text-amber-300 ring-1 ring-amber-400/25">
+            <Store className="h-3.5 w-3.5 text-amber-400" />
+            {formatBranchLabel(storeId, lang)}
+          </span>
           <LanguageSwitcher compact />
         </div>
 
