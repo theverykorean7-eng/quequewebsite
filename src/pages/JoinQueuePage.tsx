@@ -15,31 +15,43 @@ import {
 } from 'lucide-react';
 import { useQueue } from '../hooks/useQueue';
 import {
+  formatPartySizeForDisplay,
+  LanguageSwitcher,
+  TranslationKeys,
+  useI18n,
+} from '../lib/i18n';
+import {
   getTablesRequiredForPartyCount,
   getTicketPrefixForPartyCount,
   MINUTES_PER_GROUP,
   TicketStatus,
 } from '../lib/queueStore';
 
-function getStatusBadge(status: TicketStatus, counterNumber: number | string | null) {
+function getStatusBadge(
+  status: TicketStatus,
+  counterNumber: number | string | null,
+  t: TranslationKeys
+) {
   switch (status) {
     case 'serving':
       return {
-        label: counterNumber ? `Now Serving • Counter ${counterNumber}` : 'Now Serving',
+        label: counterNumber
+          ? `${t.statusServing} • ${t.counterLabel} ${counterNumber}`
+          : t.statusServing,
         className: 'bg-emerald-500/15 text-emerald-300 ring-emerald-400/30',
         dotClass: 'bg-emerald-400 animate-ping',
         solidDotClass: 'bg-emerald-400',
       };
     case 'completed':
       return {
-        label: 'Completed',
+        label: t.statusCompleted,
         className: 'bg-slate-800 text-slate-300 ring-slate-600/40',
         dotClass: 'bg-slate-400',
         solidDotClass: 'bg-slate-400',
       };
     case 'skipped':
       return {
-        label: 'Skipped',
+        label: t.statusSkipped,
         className: 'bg-rose-500/15 text-rose-300 ring-rose-400/30',
         dotClass: 'bg-rose-400',
         solidDotClass: 'bg-rose-400',
@@ -47,7 +59,7 @@ function getStatusBadge(status: TicketStatus, counterNumber: number | string | n
     case 'waiting':
     default:
       return {
-        label: 'Waiting in Queue',
+        label: t.statusWaiting,
         className: 'bg-amber-400/15 text-amber-300 ring-amber-400/30',
         dotClass: 'bg-amber-400 animate-ping',
         solidDotClass: 'bg-amber-400',
@@ -56,6 +68,7 @@ function getStatusBadge(status: TicketStatus, counterNumber: number | string | n
 }
 
 export const JoinQueuePage: React.FC = () => {
+  const { lang, t } = useI18n();
   const {
     waitingTickets,
     activeTicket,
@@ -86,12 +99,12 @@ export const JoinQueuePage: React.FC = () => {
     e.preventDefault();
     const trimmed = customerName.trim();
     if (!trimmed) {
-      setError('Please enter your name to get a ticket.');
+      setError(t.nameRequired);
       return;
     }
     const rawCount = parseInt(partyCountInput, 10);
     if (Number.isNaN(rawCount) || rawCount < 1) {
-      setError('Please enter at least 1 person.');
+      setError(t.minOnePerson);
       return;
     }
     setError(null);
@@ -138,25 +151,28 @@ export const JoinQueuePage: React.FC = () => {
     : '';
 
   const statusBadge = activeTicket
-    ? getStatusBadge(activeTicket.status, activeTicket.counterNumber)
+    ? getStatusBadge(activeTicket.status, activeTicket.counterNumber, t)
     : null;
 
   return (
     <div className="min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.12),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(30,58,138,0.25),_transparent_60%)] px-4 py-8 sm:py-12 flex flex-col items-center justify-center">
       <div className="w-full max-w-md">
+        {/* Top Language Bar */}
+        <div className="flex justify-end mb-4">
+          <LanguageSwitcher compact />
+        </div>
+
         {/* Brand Header */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center gap-2 rounded-full bg-[#0b1329] px-3.5 py-1.5 text-xs font-medium text-amber-300 shadow-xs ring-1 ring-amber-400/25 mb-3">
             <Radio className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
-            <span>Live Queue Sync Active</span>
+            <span>{t.liveSyncActive}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            {activeTicket ? 'Your Digital Ticket' : 'Join the Queue'}
+            {activeTicket ? t.digitalTicketTitle : t.joinTitle}
           </h1>
           <p className="mt-1.5 text-sm text-slate-300">
-            {activeTicket
-              ? 'Keep this page open — your position updates automatically in real time.'
-              : 'Enter your details below to reserve your spot in line.'}
+            {activeTicket ? t.ticketSubtitle : t.joinSubtitle}
           </p>
         </div>
 
@@ -168,16 +184,18 @@ export const JoinQueuePage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-amber-300 text-xs font-semibold uppercase tracking-wider">
                   <Ticket className="h-4 w-4" />
-                  <span>Queue Ticket</span>
+                  <span>{t.queueTicket}</span>
                 </div>
                 <span className="text-xs text-slate-300">
-                  Joined {formattedCreatedAt}
+                  {t.joinedAtPrefix} {formattedCreatedAt}
                 </span>
               </div>
 
               <div className="mt-3 flex items-baseline justify-between">
                 <div>
-                  <p className="text-xs text-amber-200/80 font-medium">Ticket Number</p>
+                  <p className="text-xs text-amber-200/80 font-medium">
+                    {t.ticketNumber}
+                  </p>
                   <p
                     data-testid="ticket-number"
                     className="text-4xl sm:text-5xl font-extrabold tracking-tight text-amber-300 mt-0.5"
@@ -191,7 +209,7 @@ export const JoinQueuePage: React.FC = () => {
                   </p>
                   <p className="text-xs text-slate-300 mt-0.5 inline-flex items-center gap-1">
                     <Users className="h-3.5 w-3.5 text-amber-400" />
-                    {activeTicket.partySize}
+                    {formatPartySizeForDisplay(activeTicket.partySize, lang)}
                   </p>
                 </div>
               </div>
@@ -236,10 +254,11 @@ export const JoinQueuePage: React.FC = () => {
                     {peopleAhead}
                   </p>
                   <p className="text-xs font-medium text-slate-300 mt-0.5">
-                    Ahead of You
+                    {t.aheadOfYou}
                   </p>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    {peopleAhead === 1 ? '1 group ahead' : `${peopleAhead} groups ahead`}
+                    {peopleAhead}{' '}
+                    {peopleAhead === 1 ? t.groupAhead : t.groupsAhead}
                   </p>
                 </div>
 
@@ -253,14 +272,14 @@ export const JoinQueuePage: React.FC = () => {
                   >
                     {estimatedWaitMinutes}{' '}
                     <span className="text-base font-semibold text-slate-300">
-                      {estimatedWaitMinutes === 1 ? 'min' : 'mins'}
+                      {estimatedWaitMinutes === 1 ? t.min : t.mins}
                     </span>
                   </p>
                   <p className="text-xs font-medium text-slate-300 mt-0.5">
-                    Est. Wait Time
+                    {t.estWaitTime}
                   </p>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    ~{MINUTES_PER_GROUP} mins / group
+                    ~{MINUTES_PER_GROUP} {t.mins} {t.perGroupSuffix}
                   </p>
                 </div>
               </div>
@@ -270,11 +289,13 @@ export const JoinQueuePage: React.FC = () => {
                 <div className="flex items-start gap-3 rounded-2xl bg-emerald-500/15 p-3.5 text-emerald-200 ring-1 ring-emerald-400/30">
                   <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
                   <div className="text-xs leading-relaxed">
-                    <p className="font-semibold text-white">It&apos;s your turn!</p>
+                    <p className="font-semibold text-white">{t.itsYourTurn}</p>
                     <p className="text-emerald-200">
                       {activeTicket.counterNumber
-                        ? `Please proceed directly to Counter ${activeTicket.counterNumber}.`
-                        : 'Please head to the service counter now.'}
+                        ? lang === 'ko'
+                          ? `${activeTicket.counterNumber}${t.proceedToCounter}`
+                          : `${t.proceedToCounter} ${activeTicket.counterNumber}.`
+                        : t.proceedToCounterGeneric}
                     </p>
                   </div>
                 </div>
@@ -282,30 +303,30 @@ export const JoinQueuePage: React.FC = () => {
                 <div className="flex items-start gap-3 rounded-2xl bg-emerald-500/10 p-3.5 text-slate-200 ring-1 ring-emerald-400/25">
                   <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
                   <div className="text-xs leading-relaxed">
-                    <p className="font-semibold text-white">Service Complete</p>
-                    <p className="text-slate-300">
-                      Thank you for visiting! You can start a new ticket whenever you need.
+                    <p className="font-semibold text-white">
+                      {t.serviceCompleteTitle}
                     </p>
+                    <p className="text-slate-300">{t.serviceCompleteDesc}</p>
                   </div>
                 </div>
               ) : activeTicket.status === 'skipped' ? (
                 <div className="flex items-start gap-3 rounded-2xl bg-rose-500/15 p-3.5 text-rose-200 ring-1 ring-rose-400/30">
                   <AlertCircle className="h-5 w-5 text-rose-400 shrink-0 mt-0.5" />
                   <div className="text-xs leading-relaxed">
-                    <p className="font-semibold text-white">Ticket Skipped (No-Show)</p>
-                    <p className="text-rose-200">
-                      Please speak with a staff member or join the queue again.
+                    <p className="font-semibold text-white">
+                      {t.ticketSkippedTitle}
                     </p>
+                    <p className="text-rose-200">{t.ticketSkippedDesc}</p>
                   </div>
                 </div>
               ) : peopleAhead === 0 && activeTicket.status === 'waiting' ? (
                 <div className="flex items-start gap-3 rounded-2xl bg-amber-400/15 p-3.5 text-amber-100 ring-1 ring-amber-400/30">
                   <Sparkles className="h-5 w-5 text-amber-300 shrink-0 mt-0.5" />
                   <div className="text-xs leading-relaxed">
-                    <p className="font-semibold text-amber-300">You&apos;re next in line!</p>
-                    <p className="text-amber-100/90">
-                      There is no one ahead of you. Please stay nearby so you don&apos;t miss your call.
+                    <p className="font-semibold text-amber-300">
+                      {t.nextInLineTitle}
                     </p>
+                    <p className="text-amber-100/90">{t.nextInLineDesc}</p>
                   </div>
                 </div>
               ) : null}
@@ -319,7 +340,7 @@ export const JoinQueuePage: React.FC = () => {
                   className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 px-4 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 hover:from-amber-300 hover:to-yellow-400 active:scale-[0.99] transition cursor-pointer"
                 >
                   <Ticket className="h-4 w-4" />
-                  Get a New Ticket
+                  {t.getNewTicket}
                 </button>
               ) : (
                 <button
@@ -329,7 +350,7 @@ export const JoinQueuePage: React.FC = () => {
                   className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#070d1f] px-4 py-3.5 text-sm font-semibold text-rose-300 ring-1 ring-rose-400/30 hover:bg-rose-500/15 hover:ring-rose-400/50 active:scale-[0.99] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <LogOut className="h-4 w-4" />
-                  {isSubmitting ? 'Leaving Queue...' : 'Leave Queue'}
+                  {isSubmitting ? t.leavingQueue : t.leaveQueue}
                 </button>
               )}
             </div>
@@ -343,17 +364,19 @@ export const JoinQueuePage: React.FC = () => {
                   <Users className="h-4 w-4" />
                 </div>
                 <div>
-                  <p className="text-xs font-medium text-slate-400">Currently Waiting</p>
+                  <p className="text-xs font-medium text-slate-400">
+                    {t.currentlyWaiting}
+                  </p>
                   <p className="text-sm font-semibold text-white">
                     {waitingTickets.length}{' '}
-                    {waitingTickets.length === 1 ? 'party in line' : 'parties in line'}
+                    {waitingTickets.length === 1 ? t.partyInLine : t.partiesInLine}
                   </p>
                 </div>
               </div>
               <div className="text-right">
-                <p className="text-xs font-medium text-slate-400">Est. Wait</p>
+                <p className="text-xs font-medium text-slate-400">{t.estWait}</p>
                 <p className="text-sm font-semibold text-amber-300">
-                  ~{waitingTickets.length * MINUTES_PER_GROUP} mins
+                  ~{waitingTickets.length * MINUTES_PER_GROUP} {t.mins}
                 </p>
               </div>
             </div>
@@ -365,7 +388,7 @@ export const JoinQueuePage: React.FC = () => {
                   htmlFor="customerName"
                   className="block text-sm font-semibold text-slate-200 mb-1.5"
                 >
-                  Your Name
+                  {t.yourName}
                 </label>
                 <div className="relative">
                   <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-amber-300/70">
@@ -376,7 +399,7 @@ export const JoinQueuePage: React.FC = () => {
                     name="customerName"
                     type="text"
                     autoComplete="name"
-                    placeholder="e.g., Alex Morgan"
+                    placeholder={t.namePlaceholder}
                     value={customerName}
                     onChange={(e) => {
                       setCustomerName(e.target.value);
@@ -400,10 +423,10 @@ export const JoinQueuePage: React.FC = () => {
                     htmlFor="partyCount"
                     className="block text-sm font-semibold text-slate-200"
                   >
-                    Number of People
+                    {t.numberOfPeople}
                   </label>
                   <span className="text-xs font-medium text-amber-300/80">
-                    1–2: A • 3–4: B • 5+: C
+                    {t.prefixRuleHint}
                   </span>
                 </div>
 
@@ -437,7 +460,7 @@ export const JoinQueuePage: React.FC = () => {
                       className="block w-full rounded-2xl bg-[#070d1f] py-3 pl-10 pr-16 text-center text-base font-bold text-white ring-1 ring-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-400 transition"
                     />
                     <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4 text-xs font-medium text-slate-400">
-                      {parsedPartyCount === 1 ? 'person' : 'people'}
+                      {parsedPartyCount === 1 ? t.personUnit : t.peopleUnit}
                     </span>
                   </div>
 
@@ -458,12 +481,13 @@ export const JoinQueuePage: React.FC = () => {
                       {ticketPrefix}
                     </span>
                     <span className="font-semibold text-slate-200">
-                      Ticket Prefix{' '}
+                      {t.ticketPrefixLabel}{' '}
                       <span className="text-amber-300">{ticketPrefix}-xxx</span>
                     </span>
                   </div>
                   <span className="font-bold text-amber-300">
-                    {tablesRequired} {tablesRequired === 1 ? 'table' : 'tables'}
+                    {tablesRequired}{' '}
+                    {tablesRequired === 1 ? t.tableUnit : t.tablesUnit}
                   </span>
                 </div>
               </div>
@@ -475,7 +499,7 @@ export const JoinQueuePage: React.FC = () => {
                 className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 px-5 py-4 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 hover:from-amber-300 hover:to-yellow-400 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-2 focus:ring-offset-[#0b1329] active:scale-[0.99] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Ticket className="h-4 w-4" />
-                <span>{isSubmitting ? 'Issuing Ticket...' : 'Get Queue Ticket'}</span>
+                <span>{isSubmitting ? t.issuingTicket : t.getQueueTicket}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
@@ -483,9 +507,7 @@ export const JoinQueuePage: React.FC = () => {
         )}
 
         {/* Footer Note */}
-        <p className="mt-6 text-center text-xs text-slate-500">
-          Powered by QueueFlow • Real-time sync via Supabase Realtime
-        </p>
+        <p className="mt-6 text-center text-xs text-slate-500">{t.poweredBy}</p>
       </div>
     </div>
   );

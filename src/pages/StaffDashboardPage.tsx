@@ -18,6 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import { useQueue } from '../hooks/useQueue';
+import {
+  formatPartySizeForDisplay,
+  LanguageSwitcher,
+  useI18n,
+} from '../lib/i18n';
 import { STAFF_COUNTERS } from '../lib/queueStore';
 
 const STAFF_COUNTER_SESSION_KEY = 'queueflow_staff_counter_v1';
@@ -59,6 +64,7 @@ function formatWaitDuration(createdAt: string, nowMs: number): string {
 }
 
 export const StaffDashboardPage: React.FC = () => {
+  const { lang, t } = useI18n();
   const {
     waitingTickets,
     servingTickets,
@@ -91,7 +97,7 @@ export const StaffDashboardPage: React.FC = () => {
         sessionStorage.setItem(STAFF_AUTH_SESSION_KEY, 'true');
       }
     } else {
-      setAuthError('비밀번호가 올바르지 않습니다. 다시 입력해 주세요.');
+      setAuthError(t.wrongPasscode);
     }
   };
 
@@ -140,13 +146,13 @@ export const StaffDashboardPage: React.FC = () => {
 
   const callNextDisabledReason = useMemo(() => {
     if (activeServingTicket) {
-      return 'Complete or skip current ticket first';
+      return t.completeOrSkipFirst;
     }
     if (waitingTickets.length === 0) {
-      return 'No customers currently waiting';
+      return t.noCustomersWaiting;
     }
     return null;
-  }, [activeServingTicket, waitingTickets.length]);
+  }, [activeServingTicket, waitingTickets.length, t]);
 
   const handleCallNext = async () => {
     if (!canCallNext) return;
@@ -199,71 +205,74 @@ export const StaffDashboardPage: React.FC = () => {
 
   if (!isUnlocked) {
     return (
-      <div className="min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.12),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(30,58,138,0.25),_transparent_60%)] px-4 py-10 flex items-center justify-center">
-        <div className="w-full max-w-sm rounded-3xl bg-[#0b1329]/95 p-7 shadow-2xl shadow-black/50 ring-1 ring-amber-400/25">
-          <div className="text-center mb-6">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300 ring-1 ring-amber-400/30">
-              <Lock className="h-6 w-6" />
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">
-              Staff Access
-            </h1>
-            <p className="mt-1 text-sm text-slate-300">
-              직원 전용 페이지입니다. 비밀번호를 입력해 주세요.
-            </p>
+      <div className="min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.12),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(30,58,138,0.25),_transparent_60%)] px-4 py-10 flex flex-col items-center justify-center">
+        <div className="w-full max-w-sm">
+          <div className="flex justify-end mb-4">
+            <LanguageSwitcher compact />
           </div>
-
-          <form onSubmit={handleUnlock} className="space-y-4">
-            <div>
-              <label
-                htmlFor="staffPasscode"
-                className="block text-sm font-semibold text-slate-200 mb-1.5"
-              >
-                Staff Passcode
-              </label>
-              <div className="relative">
-                <input
-                  id="staffPasscode"
-                  type={showPasscode ? 'text' : 'password'}
-                  autoFocus
-                  autoComplete="current-password"
-                  placeholder="Enter passcode"
-                  value={passcodeInput}
-                  onChange={(e) => {
-                    setPasscodeInput(e.target.value);
-                    if (authError) setAuthError(null);
-                  }}
-                  className="block w-full rounded-2xl bg-[#070d1f] py-3.5 pl-4 pr-11 text-sm text-white ring-1 ring-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 transition"
-                />
-                <button
-                  type="button"
-                  aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
-                  onClick={() => setShowPasscode((prev) => !prev)}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-amber-300 cursor-pointer"
-                >
-                  {showPasscode ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
+          <div className="rounded-3xl bg-[#0b1329]/95 p-7 shadow-2xl shadow-black/50 ring-1 ring-amber-400/25">
+            <div className="text-center mb-6">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300 ring-1 ring-amber-400/30">
+                <Lock className="h-6 w-6" />
               </div>
-              {authError && (
-                <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-rose-400">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  {authError}
-                </p>
-              )}
+              <h1 className="text-2xl font-bold tracking-tight text-white">
+                {t.staffAccess}
+              </h1>
+              <p className="mt-1 text-sm text-slate-300">{t.staffAccessDesc}</p>
             </div>
 
-            <button
-              type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 hover:from-amber-300 hover:to-yellow-400 active:scale-[0.99] transition cursor-pointer"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              <span>Unlock Dashboard</span>
-            </button>
-          </form>
+            <form onSubmit={handleUnlock} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="staffPasscode"
+                  className="block text-sm font-semibold text-slate-200 mb-1.5"
+                >
+                  {t.staffPasscode}
+                </label>
+                <div className="relative">
+                  <input
+                    id="staffPasscode"
+                    type={showPasscode ? 'text' : 'password'}
+                    autoFocus
+                    autoComplete="current-password"
+                    placeholder={t.enterPasscode}
+                    value={passcodeInput}
+                    onChange={(e) => {
+                      setPasscodeInput(e.target.value);
+                      if (authError) setAuthError(null);
+                    }}
+                    className="block w-full rounded-2xl bg-[#070d1f] py-3.5 pl-4 pr-11 text-sm text-white ring-1 ring-slate-700 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 transition"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                    onClick={() => setShowPasscode((prev) => !prev)}
+                    className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-amber-300 cursor-pointer"
+                  >
+                    {showPasscode ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+                {authError && (
+                  <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-rose-400">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    {authError}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 hover:from-amber-300 hover:to-yellow-400 active:scale-[0.99] transition cursor-pointer"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span>{t.unlockDashboard}</span>
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     );
@@ -278,21 +287,25 @@ export const StaffDashboardPage: React.FC = () => {
             <div>
               <div className="inline-flex items-center gap-2 rounded-full bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-400/25 mb-2">
                 <Radio className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
-                <span>Live Queue Sync Active</span>
+                <span>{t.liveSyncActive}</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                Staff Dashboard
+                {t.staffDashboard}
               </h1>
               <p className="mt-1 text-sm text-slate-300">
-                Manage counter assignments, call waiting guests, and sync updates live.
+                {t.staffDashboardDesc}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              <LanguageSwitcher compact />
+
               {/* Compact Queue Metrics */}
               <div className="grid grid-cols-4 gap-2 rounded-2xl bg-[#070d1f] p-2 ring-1 ring-amber-400/15 text-center">
                 <div className="px-2.5 py-1">
-                  <p className="text-[11px] font-medium text-slate-400">Waiting</p>
+                  <p className="text-[11px] font-medium text-slate-400">
+                    {t.waitingMetric}
+                  </p>
                   <p
                     data-testid="metric-waiting"
                     className="text-base font-bold text-amber-300"
@@ -301,7 +314,9 @@ export const StaffDashboardPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="px-2.5 py-1 border-l border-slate-800">
-                  <p className="text-[11px] font-medium text-slate-400">Serving</p>
+                  <p className="text-[11px] font-medium text-slate-400">
+                    {t.servingMetric}
+                  </p>
                   <p
                     data-testid="metric-serving"
                     className="text-base font-bold text-emerald-400"
@@ -310,7 +325,9 @@ export const StaffDashboardPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="px-2.5 py-1 border-l border-slate-800">
-                  <p className="text-[11px] font-medium text-slate-400">Done</p>
+                  <p className="text-[11px] font-medium text-slate-400">
+                    {t.doneMetric}
+                  </p>
                   <p
                     data-testid="metric-completed"
                     className="text-base font-bold text-slate-200"
@@ -319,7 +336,9 @@ export const StaffDashboardPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="px-2.5 py-1 border-l border-slate-800">
-                  <p className="text-[11px] font-medium text-slate-400">Skipped</p>
+                  <p className="text-[11px] font-medium text-slate-400">
+                    {t.skippedMetric}
+                  </p>
                   <p
                     data-testid="metric-skipped"
                     className="text-base font-bold text-rose-400"
@@ -336,18 +355,18 @@ export const StaffDashboardPage: React.FC = () => {
                 className="inline-flex items-center gap-2 rounded-2xl bg-[#070d1f] px-4 py-3 text-sm font-semibold text-rose-300 ring-1 ring-rose-400/30 hover:bg-rose-500/15 hover:ring-rose-400/50 active:scale-[0.99] transition cursor-pointer"
               >
                 <RotateCcw className="h-4 w-4" />
-                <span>Reset Daily Queue</span>
+                <span>{t.resetDailyQueue}</span>
               </button>
 
               <button
                 type="button"
                 data-testid="lock-staff-btn"
                 onClick={handleLock}
-                title="Lock Staff Dashboard"
+                title={t.lock}
                 className="inline-flex items-center gap-1.5 rounded-2xl bg-[#070d1f] px-3.5 py-3 text-sm font-semibold text-slate-200 ring-1 ring-slate-700 hover:ring-amber-400/40 hover:text-amber-200 active:scale-[0.99] transition cursor-pointer"
               >
                 <Lock className="h-4 w-4" />
-                <span>Lock</span>
+                <span>{t.lock}</span>
               </button>
             </div>
           </div>
@@ -357,7 +376,7 @@ export const StaffDashboardPage: React.FC = () => {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300/80">
                 <Monitor className="h-4 w-4 text-amber-400" />
-                <span>Active Counter Station</span>
+                <span>{t.activeCounterStation}</span>
               </div>
 
               <div
@@ -368,7 +387,7 @@ export const StaffDashboardPage: React.FC = () => {
                 {STAFF_COUNTERS.map((counter) => {
                   const isSelected = selectedCounter === counter;
                   const counterTicket = servingTickets.find(
-                    (t) => Number(t.counterNumber) === counter
+                    (tk) => Number(tk.counterNumber) === counter
                   );
 
                   return (
@@ -385,7 +404,9 @@ export const StaffDashboardPage: React.FC = () => {
                           : 'bg-[#070d1f] text-slate-200 ring-1 ring-slate-700/80 hover:ring-amber-400/40'
                       }`}
                     >
-                      <span>Counter {counter}</span>
+                      <span>
+                        {t.counterLabel} {counter}
+                      </span>
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                           counterTicket
@@ -408,7 +429,7 @@ export const StaffDashboardPage: React.FC = () => {
                                 : 'bg-slate-500'
                           }`}
                         />
-                        {counterTicket ? counterTicket.ticketNumber : 'Idle'}
+                        {counterTicket ? counterTicket.ticketNumber : t.idle}
                       </span>
                     </button>
                   );
@@ -436,7 +457,7 @@ export const StaffDashboardPage: React.FC = () => {
                 type="button"
                 data-testid="call-next-btn"
                 disabled={!canCallNext}
-                onClick={handleCallNext}
+                onClick={() => void handleCallNext()}
                 className={`w-full inline-flex items-center justify-center gap-3 rounded-2xl px-5 py-4 text-base font-bold transition ${
                   canCallNext
                     ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 shadow-lg shadow-amber-500/20 hover:from-amber-300 hover:to-yellow-400 active:scale-[0.99] cursor-pointer'
@@ -446,8 +467,8 @@ export const StaffDashboardPage: React.FC = () => {
                 <BellRing className="h-5 w-5" />
                 <span>
                   {nextWaitingTicket
-                    ? `Call Next Ticket (${nextWaitingTicket.ticketNumber})`
-                    : 'Call Next Ticket'}
+                    ? `${t.callNextTicket} (${nextWaitingTicket.ticketNumber})`
+                    : t.callNextTicket}
                 </span>
               </button>
 
@@ -457,9 +478,9 @@ export const StaffDashboardPage: React.FC = () => {
                 </p>
               ) : (
                 <p className="text-center text-xs text-slate-300">
-                  Assigns oldest waiting party to{' '}
+                  {t.assignsOldestTo}{' '}
                   <span className="font-semibold text-amber-300">
-                    Counter {selectedCounter}
+                    {t.counterLabel} {selectedCounter}
                   </span>
                 </p>
               )}
@@ -474,11 +495,11 @@ export const StaffDashboardPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Ticket className="h-4 w-4 text-amber-400" />
                   <h2 className="text-sm font-bold text-white">
-                    Currently Serving
+                    {t.currentlyServing}
                   </h2>
                 </div>
                 <span className="inline-flex items-center rounded-full bg-amber-400/15 px-2.5 py-1 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/30">
-                  Counter {selectedCounter}
+                  {t.counterLabel} {selectedCounter}
                 </span>
               </div>
 
@@ -487,7 +508,7 @@ export const StaffDashboardPage: React.FC = () => {
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                        Active Ticket
+                        {t.activeTicket}
                       </p>
                       <p
                         data-testid="serving-ticket-number"
@@ -502,14 +523,14 @@ export const StaffDashboardPage: React.FC = () => {
                         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                         <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
                       </span>
-                      Serving Now
+                      {t.servingNow}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#070d1f] p-4 ring-1 ring-amber-400/15">
                     <div>
                       <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                        Customer
+                        {t.customer}
                       </p>
                       <p
                         data-testid="serving-customer-name"
@@ -520,17 +541,20 @@ export const StaffDashboardPage: React.FC = () => {
                     </div>
                     <div>
                       <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                        Party Size
+                        {t.partySize}
                       </p>
                       <p className="mt-0.5 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-200">
                         <Users className="h-3.5 w-3.5 text-amber-400" />
-                        {activeServingTicket.partySize}
+                        {formatPartySizeForDisplay(
+                          activeServingTicket.partySize,
+                          lang
+                        )}
                       </p>
                     </div>
                     <div className="col-span-2 border-t border-slate-800 pt-2.5 flex items-center justify-between text-xs text-slate-400">
                       <span className="inline-flex items-center gap-1.5">
                         <Clock className="h-3.5 w-3.5 text-amber-400/80" />
-                        Time since join
+                        {t.timeSinceJoin}
                       </span>
                       <span className="font-semibold text-slate-200">
                         {formatWaitDuration(activeServingTicket.createdAt, now)}
@@ -552,7 +576,7 @@ export const StaffDashboardPage: React.FC = () => {
                       className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3.5 text-sm font-bold text-slate-950 shadow-sm hover:bg-emerald-400 active:scale-[0.99] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>Mark Completed</span>
+                      <span>{t.markCompleted}</span>
                     </button>
 
                     <button
@@ -568,7 +592,7 @@ export const StaffDashboardPage: React.FC = () => {
                       className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400/15 px-4 py-3.5 text-sm font-semibold text-amber-200 ring-1 ring-amber-400/35 hover:bg-amber-400/25 active:scale-[0.99] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <UserX className="h-4 w-4" />
-                      <span>No-Show / Skip</span>
+                      <span>{t.noShowSkip}</span>
                     </button>
                   </div>
                 </div>
@@ -578,12 +602,12 @@ export const StaffDashboardPage: React.FC = () => {
                     <Sparkles className="h-6 w-6" />
                   </div>
                   <p className="text-sm font-semibold text-white">
-                    Counter {selectedCounter} is Ready
+                    {t.counterLabel} {selectedCounter} {t.counterReadySuffix}
                   </p>
                   <p className="mt-1 text-xs text-slate-400 max-w-xs mx-auto">
                     {waitingTickets.length > 0
-                      ? 'Click "Call Next Ticket" above to call the next party in line.'
-                      : 'No guests are currently waiting. New arrivals from /join will appear automatically.'}
+                      ? t.counterReadyWithWaiting
+                      : t.counterReadyEmpty}
                   </p>
                 </div>
               )}
@@ -593,7 +617,7 @@ export const StaffDashboardPage: React.FC = () => {
             {otherCountersServing.length > 0 && (
               <div className="rounded-2xl bg-[#0b1329]/95 px-4 py-3.5 shadow-xs ring-1 ring-amber-400/20">
                 <p className="text-xs font-semibold uppercase tracking-wider text-amber-300/80 mb-2">
-                  Active on Other Counters
+                  {t.activeOnOtherCounters}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {otherCountersServing.map((ticket) => (
@@ -602,7 +626,7 @@ export const StaffDashboardPage: React.FC = () => {
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#070d1f] px-3 py-1.5 text-xs font-medium text-slate-200 ring-1 ring-slate-700"
                     >
                       <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                      Counter {ticket.counterNumber}:{' '}
+                      {t.counterLabel} {ticket.counterNumber}:{' '}
                       <strong className="text-amber-300">
                         {ticket.ticketNumber}
                       </strong>{' '}
@@ -624,16 +648,14 @@ export const StaffDashboardPage: React.FC = () => {
                   </div>
                   <div>
                     <h2 className="text-base font-bold text-white">
-                      Waiting List
+                      {t.waitingList}
                     </h2>
-                    <p className="text-xs text-slate-400">
-                      Oldest ticket is called next
-                    </p>
+                    <p className="text-xs text-slate-400">{t.oldestCalledNext}</p>
                   </div>
                 </div>
                 <span className="rounded-full bg-[#070d1f] px-3 py-1 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/25">
                   {waitingTickets.length}{' '}
-                  {waitingTickets.length === 1 ? 'party' : 'parties'}
+                  {waitingTickets.length === 1 ? t.partySingular : t.partyPlural}
                 </span>
               </div>
 
@@ -645,19 +667,19 @@ export const StaffDashboardPage: React.FC = () => {
                   <thead className="bg-[#070d1f]/80 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     <tr>
                       <th scope="col" className="px-6 py-3.5">
-                        Ticket
+                        {t.colTicket}
                       </th>
                       <th scope="col" className="px-4 py-3.5">
-                        Customer
+                        {t.colCustomer}
                       </th>
                       <th scope="col" className="px-4 py-3.5">
-                        Party Size
+                        {t.colPartySize}
                       </th>
                       <th scope="col" className="px-4 py-3.5">
-                        Waiting Time
+                        {t.colWaitingTime}
                       </th>
                       <th scope="col" className="px-6 py-3.5 text-right">
-                        Joined At
+                        {t.colJoinedAt}
                       </th>
                     </tr>
                   </thead>
@@ -672,10 +694,10 @@ export const StaffDashboardPage: React.FC = () => {
                             <Users className="h-5 w-5" />
                           </div>
                           <p className="font-semibold text-slate-200">
-                            No parties in the waiting queue
+                            {t.noWaitingParties}
                           </p>
                           <p className="mt-1 text-xs text-slate-400">
-                            Customers joining on <code className="text-amber-300">/join</code> will appear here instantly.
+                            {t.waitingEmptyHint}
                           </p>
                         </td>
                       </tr>
@@ -692,7 +714,7 @@ export const StaffDashboardPage: React.FC = () => {
                               </span>
                               {index === 0 && (
                                 <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300 ring-1 ring-amber-400/30">
-                                  #1 Next
+                                  {t.nextTag}
                                 </span>
                               )}
                             </div>
@@ -703,7 +725,7 @@ export const StaffDashboardPage: React.FC = () => {
                           <td className="whitespace-nowrap px-4 py-4 text-slate-300">
                             <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#070d1f] px-2.5 py-1 text-xs font-medium text-slate-200 ring-1 ring-slate-700/80">
                               <Users className="h-3.5 w-3.5 text-amber-400" />
-                              {ticket.partySize}
+                              {formatPartySizeForDisplay(ticket.partySize, lang)}
                             </span>
                           </td>
                           <td className="whitespace-nowrap px-4 py-4">
@@ -756,13 +778,10 @@ export const StaffDashboardPage: React.FC = () => {
               id="reset-modal-title"
               className="mt-4 text-lg font-bold text-white"
             >
-              Reset Daily Queue?
+              {t.resetModalTitle}
             </h3>
             <p className="mt-2 text-sm text-slate-300 leading-relaxed">
-              This will clear all waiting, serving, completed, and skipped tickets
-              across all open tabs and reset ticket numbering back to{' '}
-              <span className="font-semibold text-amber-300">A-001</span>. This
-              action cannot be undone.
+              {t.resetModalDesc}
             </p>
 
             <div className="mt-6 flex items-center justify-end gap-3">
@@ -772,7 +791,7 @@ export const StaffDashboardPage: React.FC = () => {
                 onClick={() => setIsResetModalOpen(false)}
                 className="rounded-2xl bg-[#070d1f] px-4 py-2.5 text-sm font-semibold text-slate-200 ring-1 ring-slate-700 hover:ring-amber-400/40 transition cursor-pointer"
               >
-                Cancel
+                {t.cancel}
               </button>
               <button
                 type="button"
@@ -781,7 +800,7 @@ export const StaffDashboardPage: React.FC = () => {
                 onClick={() => void handleConfirmReset()}
                 className="rounded-2xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-rose-500 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {isBusy ? 'Resetting...' : 'Confirm Reset'}
+                {isBusy ? t.resetting : t.confirmReset}
               </button>
             </div>
           </div>

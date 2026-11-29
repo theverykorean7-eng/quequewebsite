@@ -11,12 +11,18 @@ import {
 } from 'lucide-react';
 import { useQueue } from '../hooks/useQueue';
 import { enableDoorbellSound, playDoorbellChime } from '../lib/chime';
+import {
+  formatPartySizeForDisplay,
+  LanguageSwitcher,
+  useI18n,
+} from '../lib/i18n';
 import { MINUTES_PER_GROUP } from '../lib/queueStore';
 
 const HIGHLIGHT_DURATION_MS = 4500;
 const NEXT_IN_LINE_LIMIT = 5;
 
 export const DisplayBoardPage: React.FC = () => {
+  const { lang, t } = useI18n();
   const { servingTickets, waitingTickets } = useQueue();
 
   const [now, setNow] = useState<Date>(() => new Date());
@@ -131,13 +137,16 @@ export const DisplayBoardPage: React.FC = () => {
     waitingTickets.length - NEXT_IN_LINE_LIMIT
   );
 
-  const formattedTime = now.toLocaleTimeString([], {
+  const dateLocale =
+    lang === 'ko' ? 'ko-KR' : lang === 'th' ? 'th-TH' : undefined;
+
+  const formattedTime = now.toLocaleTimeString(dateLocale, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   });
 
-  const formattedDate = now.toLocaleDateString([], {
+  const formattedDate = now.toLocaleDateString(dateLocale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -154,20 +163,20 @@ export const DisplayBoardPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-3">
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                Queue Status Board
+                {t.queueStatusBoard}
               </h1>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-300 ring-1 ring-amber-400/30">
                 <Radio className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
-                Live Sync
+                {t.liveSyncShort}
               </span>
             </div>
-            <p className="text-sm text-slate-300 mt-0.5">
-              Please watch for your ticket number and proceed to the assigned counter
-            </p>
+            <p className="text-sm text-slate-300 mt-0.5">{t.displaySubtitle}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+          <LanguageSwitcher compact />
+
           <div className="text-right rounded-2xl bg-[#0b1329] px-4 py-2 ring-1 ring-amber-400/20">
             <p
               data-testid="display-clock"
@@ -191,12 +200,12 @@ export const DisplayBoardPage: React.FC = () => {
             {soundEnabled ? (
               <>
                 <Volume2 className="h-4 w-4" />
-                <span>Sound On</span>
+                <span>{t.soundOn}</span>
               </>
             ) : (
               <>
                 <VolumeX className="h-4 w-4" />
-                <span>Enable Sound</span>
+                <span>{t.enableSound}</span>
               </>
             )}
           </button>
@@ -217,17 +226,19 @@ export const DisplayBoardPage: React.FC = () => {
               </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-amber-300">
-                  Now Serving
+                  {t.nowServingHeading}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-300">
-                  Active tickets called to service counters
+                  {t.nowServingSub}
                 </p>
               </div>
             </div>
 
             <span className="rounded-full bg-[#070d1f] px-3.5 py-1.5 text-sm font-bold text-amber-200 ring-1 ring-amber-400/25">
               {sortedServingTickets.length}{' '}
-              {sortedServingTickets.length === 1 ? 'Counter Active' : 'Counters Active'}
+              {sortedServingTickets.length === 1
+                ? t.counterActive
+                : t.countersActive}
             </span>
           </div>
 
@@ -237,14 +248,16 @@ export const DisplayBoardPage: React.FC = () => {
                 <Sparkles className="h-8 w-8" />
               </div>
               <p className="text-2xl sm:text-3xl font-bold text-white">
-                Stand By — Waiting for Next Call
+                {t.standByTitle}
               </p>
               <p className="mt-2 text-base text-slate-300">
                 {waitingTickets.length === 0
-                  ? 'No customers currently in the queue.'
+                  ? t.noCustomersInQueue
                   : `${waitingTickets.length} ${
-                      waitingTickets.length === 1 ? 'party is' : 'parties are'
-                    } waiting in line.`}
+                      waitingTickets.length === 1
+                        ? t.partySingular
+                        : t.partyPlural
+                    } ${t.waitingInLineSuffix}`}
               </p>
             </div>
           ) : (
@@ -269,18 +282,18 @@ export const DisplayBoardPage: React.FC = () => {
                   >
                     <div className="flex items-center justify-between gap-3 mb-5">
                       <span className="text-xs font-bold uppercase tracking-widest text-amber-200/70">
-                        Ticket Number
+                        {t.ticketNumber}
                       </span>
 
                       {isNewlyCalled ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-xs font-black uppercase tracking-wider text-slate-950 animate-pulse">
                           <BellRing className="h-3.5 w-3.5" />
-                          Just Called
+                          {t.justCalled}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-300 ring-1 ring-emerald-400/30">
                           <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                          Serving
+                          {t.servingBadge}
                         </span>
                       )}
                     </div>
@@ -292,12 +305,12 @@ export const DisplayBoardPage: React.FC = () => {
 
                       <div className="rounded-2xl bg-gradient-to-br from-amber-300 to-yellow-500 px-5 py-3.5 text-slate-950 shadow-lg shadow-amber-500/20 text-center min-w-[140px]">
                         <p className="text-[11px] font-black uppercase tracking-widest opacity-80">
-                          Proceed To
+                          {t.proceedToLabel}
                         </p>
                         <p className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
                           {ticket.counterNumber
-                            ? `Counter ${ticket.counterNumber}`
-                            : 'Counter'}
+                            ? `${t.counterLabel} ${ticket.counterNumber}`
+                            : t.counterLabel}
                         </p>
                       </div>
                     </div>
@@ -308,7 +321,7 @@ export const DisplayBoardPage: React.FC = () => {
                       </span>
                       <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b1329] px-3 py-1 text-xs font-semibold text-slate-200 ring-1 ring-amber-400/20">
                         <Users className="h-3.5 w-3.5 text-amber-400" />
-                        {ticket.partySize}
+                        {formatPartySizeForDisplay(ticket.partySize, lang)}
                       </span>
                     </div>
                   </div>
@@ -330,10 +343,10 @@ export const DisplayBoardPage: React.FC = () => {
               </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-amber-300">
-                  Next in Line
+                  {t.nextInLineHeading}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-300">
-                  Upcoming waiting tickets
+                  {t.upcomingTicketsSub}
                 </p>
               </div>
             </div>
@@ -346,9 +359,11 @@ export const DisplayBoardPage: React.FC = () => {
           {nextFiveWaiting.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center rounded-3xl border border-dashed border-amber-400/25 bg-[#070d1f]/70 px-6 py-12 text-center">
               <Users className="h-10 w-10 text-amber-400/50 mb-3" />
-              <p className="text-lg font-bold text-slate-200">No tickets waiting</p>
+              <p className="text-lg font-bold text-slate-200">
+                {t.noTicketsWaiting}
+              </p>
               <p className="mt-1 text-sm text-slate-400">
-                Guests can join anytime at <span className="text-amber-300">/join</span>
+                {t.joinAnytimeAt} <span className="text-amber-300">/join</span>
               </p>
             </div>
           ) : (
@@ -382,7 +397,7 @@ export const DisplayBoardPage: React.FC = () => {
                           {ticket.ticketNumber}
                         </p>
                         <p className="mt-1 text-xs font-medium text-slate-300">
-                          {ticket.partySize}
+                          {formatPartySizeForDisplay(ticket.partySize, lang)}
                         </p>
                       </div>
                     </div>
@@ -390,11 +405,11 @@ export const DisplayBoardPage: React.FC = () => {
                     <div className="text-right">
                       {isUpNext ? (
                         <span className="inline-block rounded-full bg-amber-400/20 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-amber-200 ring-1 ring-amber-300/35">
-                          Up Next
+                          {t.upNext}
                         </span>
                       ) : (
                         <span className="text-sm font-bold text-slate-300 tabular-nums">
-                          ~{estWaitMins}m
+                          ~{estWaitMins} {t.mins}
                         </span>
                       )}
                     </div>
@@ -404,9 +419,7 @@ export const DisplayBoardPage: React.FC = () => {
 
               {remainingWaitingCount > 0 && (
                 <div className="mt-auto rounded-2xl bg-[#070d1f]/80 px-4 py-3 text-center text-sm font-semibold text-amber-200/80 ring-1 ring-amber-400/20">
-                  +{remainingWaitingCount} more{' '}
-                  {remainingWaitingCount === 1 ? 'ticket' : 'tickets'} waiting in
-                  queue
+                  +{remainingWaitingCount} {t.moreWaitingSuffix}
                 </div>
               )}
             </div>
